@@ -1,27 +1,81 @@
 import { useEffect } from 'react';
-import { Sidebar } from './components/Sidebar';
-import { Toasts } from './components/common';
+import { NavPane } from './components/Sidebar';
+import { ListPane } from './components/ListPane';
+import { Empty, Stat, Toasts } from './components/common';
 import { Icon } from './components/Icon';
 import { SyncIndicator } from './components/SyncIndicator';
 import { Dashboard } from './pages/Dashboard';
-import { ContainerPage } from './pages/ContainerPage';
+import { ContainerEditor, ContainerPage } from './pages/ContainerPage';
 import { ItemPage } from './pages/ItemPage';
-import { ArchivePage } from './pages/ArchivePage';
 import { ExportPage } from './pages/ExportPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { doRedo, doUndo, go, links, useMediaQuery, useRoute, useInventory } from './state';
+import { doRedo, doUndo, go, links, useInventory, useMediaQuery, useView, type View } from './state';
+import { activeUnits } from './lib/model';
+import { money } from './lib/format';
 
-function Content() {
-  const { parts, query } = useRoute();
-  switch (parts[0]) {
-    case 'c':
-      return <ContainerPage key={parts[1]} id={parts[1]} />;
-    case 'i':
-      return <ItemPage key={parts[1]} id={parts[1]} />;
+type ListView = Extract<View, { page: 'list' }>;
+
+/** Right pane when nothing particular is selected in a non-container list. */
+function ListSummary({ view }: { view: ListView }) {
+  const inv = useInventory();
+  if (view.list.kind === 'archive') {
+    return (
+      <div className="page">
+        <Empty icon="archive" title="Archive">
+          <p className="muted">Items marked lost, stolen, sold, donated or discarded. Each keeps its full record and the place it came from. Select one to see it or restore it.</p>
+        </Empty>
+      </div>
+    );
+  }
+  const t = view.list.kind === 'unassigned' ? inv.totals(null, false) : inv.grandTotals();
+  return (
+    <div className="page">
+      <Empty icon="grid" title={view.list.kind === 'unassigned' ? 'Items without a location' : 'Everything you own'}>
+        <p className="muted">Select an item to see its details.</p>
+      </Empty>
+      <div className="stats">
+        <Stat label="Total value" value={money(t.value)} sub={t.unvalued ? `${t.unvalued} unit(s) without a value` : undefined} />
+        <Stat label="Items" value={t.items} sub={t.units !== t.items ? `${t.units} units` : undefined} />
+      </div>
+    </div>
+  );
+}
+
+function DetailPane({ view }: { view: ListView }) {
+  const { list, detail } = view;
+  const inv = useInventory();
+  const cid = list.kind === 'container' ? list.id : null;
+  switch (detail?.kind) {
+    case 'item':
+      return <ItemPage key={detail.id} id={detail.id} />;
     case 'new':
-      return <ItemPage key={`new-${query.get('c')}`} id={null} newIn={query.get('c')} />;
-    case 'archive':
-      return <ArchivePage />;
+      return <ItemPage key={`new-${cid}`} id={null} newIn={cid} />;
+    case 'add':
+      return <ContainerEditor key={`add-${cid}`} parentId={cid} />;
+    case 'edit': {
+      const c = cid ? inv.containers.get(cid) : undefined;
+      return c ? <ContainerEditor key={`edit-${cid}`} existing={c} /> : <ListSummary view={view} />;
+    }
+    default:
+      return cid ? <ContainerPage key={cid} id={cid} /> : <ListSummary view={view} />;
+  }
+}
+
+/** Legacy / external links like #/i/<id>: open the item inside its container's list. */
+function ResolveItem({ id }: { id: string }) {
+  const inv = useInventory();
+  useEffect(() => {
+    const it = inv.items.find((x) => x.id === id);
+    const loc = it ? activeUnits(it)[0]?.containerId : null;
+    const archived = it && activeUnits(it).length === 0;
+    const base = archived ? links.archive() : loc && inv.containers.has(loc) ? links.container(loc) : it ? links.unassigned() : links.all();
+    go(links.item(id, location.hash.includes('edit=1'), base), true);
+  }, [id, inv]);
+  return null;
+}
+
+function FullPage({ view }: { view: View }) {
+  switch (view.page) {
     case 'export':
       return <ExportPage />;
     case 'settings':
@@ -31,22 +85,20 @@ function Content() {
   }
 }
 
-function MobileTop() {
-  const { parts } = useRoute();
+function MobileTop({ view }: { view: View }) {
   const inv = useInventory();
-  // A sensible "up" target: an item goes to its container, a container to its parent.
-  let up: string | null = links.browse();
-  if (parts[0] === 'c' && parts[1]) {
-    const c = inv.containers.get(parts[1]);
-    up = c?.parentId ? links.container(c.parentId) : links.browse();
-  } else if (parts[0] === 'i' && parts[1]) {
-    const it = inv.items.find((x) => x.id === parts[1]);
-    const cid = it?.instances.find((u) => u.status === 'active')?.containerId;
-    up = cid ? links.container(cid) : links.browse();
+  // "Up" walks the hierarchy: details -> list -> parent container -> locations.
+  let up = links.browse();
+  if (view.page === 'list') {
+    if (view.detail) up = view.base;
+    else if (view.list.kind === 'container') {
+      const c = inv.containers.get(view.list.id);
+      up = c?.parentId ? links.container(c.parentId) : links.browse();
+    }
   }
   return (
     <header className="mobile-top">
-      <button className="icon-btn" onClick={() => (history.length > 1 ? history.back() : go(up!))} aria-label="Back">
+      <button className="icon-btn" onClick={() => go(up)} aria-label="Back">
         <Icon name="chevronLeft" />
       </button>
       <a href="#/" className="brand small">
@@ -61,9 +113,9 @@ function MobileTop() {
   );
 }
 
-function MobileNav() {
-  const { parts } = useRoute();
-  const at = parts[0] ?? '';
+function MobileNav({ view }: { view: View }) {
+  const at = view.page === 'list' ? (view.list.kind === 'archive' ? 'archive' : 'browse') : view.page;
+  const addIn = view.page === 'list' && view.list.kind === 'container' ? view.list.id : null;
   const tab = (href: string, icon: string, label: string, active: boolean) => (
     <a href={`#${href}`} className={`tabbar-link ${active ? 'on' : ''}`}>
       <Icon name={icon} size={20} />
@@ -72,9 +124,9 @@ function MobileNav() {
   );
   return (
     <nav className="tabbar">
-      {tab(links.home(), 'dashboard', 'Home', at === '')}
-      {tab(links.browse(), 'folder', 'Browse', at === 'browse' || at === 'c')}
-      <a href={`#${links.newItem(parts[0] === 'c' && parts[1] !== 'new' && parts[1] !== 'unassigned' ? parts[1] : null)}`} className="tabbar-add" aria-label="Add item">
+      {tab(links.home(), 'dashboard', 'Home', at === 'dashboard')}
+      {tab(links.browse(), 'folder', 'Browse', at === 'browse')}
+      <a href={`#${links.newItem(addIn)}`} className="tabbar-add" aria-label="Add item">
         <Icon name="plus" size={26} />
       </a>
       {tab(links.archive(), 'archive', 'Archive', at === 'archive')}
@@ -85,7 +137,7 @@ function MobileNav() {
 
 export function App() {
   const mobile = useMediaQuery('(max-width: 820px)');
-  const { parts } = useRoute();
+  const view = useView();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -98,7 +150,7 @@ export function App() {
         e.preventDefault();
         void doRedo();
       } else if (e.key === '/' && !e.ctrlKey && !e.metaKey) {
-        const box = document.querySelector<HTMLInputElement>('.sidebar input[type=search]');
+        const box = document.querySelector<HTMLInputElement>('.list-pane input[type=search], .dashboard input[type=search]');
         if (box) {
           e.preventDefault();
           box.focus();
@@ -109,37 +161,46 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Desktop has the browser on the left at all times; /browse just shows the dashboard on the right.
+  // On desktop the location tree is always visible, so "browse" means "all items".
   useEffect(() => {
-    if (!mobile && parts[0] === 'browse') go(links.home(), true);
-  }, [mobile, parts]);
+    if (!mobile && view.page === 'browse') go(links.all(), true);
+  }, [mobile, view]);
+
+  if (view.page === 'resolve-item') return <ResolveItem id={view.id} />;
 
   if (mobile) {
-    const browsing = parts[0] === 'browse';
+    let body;
+    if (view.page === 'browse') body = <NavPane />;
+    else if (view.page === 'list') body = view.detail ? <DetailPane view={view} /> : <ListPane view={view} />;
+    else body = <FullPage view={view} />;
+    const scrolls = view.page !== 'browse' && !(view.page === 'list' && !view.detail);
     return (
       <div className="app mobile">
-        {browsing ? (
-          <Sidebar />
-        ) : (
-          <>
-            <MobileTop />
-            <main className="content" key={parts.join('/')}>
-              <Content />
-            </main>
-          </>
-        )}
-        <MobileNav />
+        {view.page !== 'browse' && <MobileTop view={view} />}
+        <main className={`mobile-main ${scrolls ? 'content' : ''}`} key={location.hash}>
+          {body}
+        </main>
+        <MobileNav view={view} />
         <Toasts />
       </div>
     );
   }
 
   return (
-    <div className="app">
-      <Sidebar />
-      <main className="content">
-        <Content />
-      </main>
+    <div className="app three">
+      <NavPane />
+      {view.page === 'list' ? (
+        <>
+          <ListPane view={view} />
+          <main className="content detail-pane">
+            <DetailPane view={view} />
+          </main>
+        </>
+      ) : (
+        <main className="content full-pane">
+          <FullPage view={view} />
+        </main>
+      )}
       <Toasts />
     </div>
   );

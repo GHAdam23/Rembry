@@ -47,13 +47,82 @@ export function go(to: string, replace = false) {
   }
 }
 
+/** What the middle pane lists. */
+export type ListCtx = { kind: 'container'; id: string } | { kind: 'all' } | { kind: 'unassigned' } | { kind: 'archive' };
+/** What the right pane shows. */
+export type Detail =
+  | { kind: 'item'; id: string }
+  | { kind: 'new' } // new item in the listed container
+  | { kind: 'info' } // container details (mobile needs this explicitly)
+  | { kind: 'edit' } // edit the listed container
+  | { kind: 'add' } // new container inside the listed one
+  | null;
+
+export type View =
+  | { page: 'dashboard' | 'export' | 'settings' | 'browse' }
+  | { page: 'resolve-item'; id: string }
+  | { page: 'list'; list: ListCtx; base: string; detail: Detail };
+
+export function parseView(parts: string[]): View {
+  const [head, a, ...rest] = parts;
+  let list: ListCtx;
+  let tail: string[] = [];
+  switch (head) {
+    case undefined:
+      return { page: 'dashboard' };
+    case 'export':
+    case 'settings':
+    case 'browse':
+      return { page: head };
+    case 'i':
+      return a ? { page: 'resolve-item', id: a } : { page: 'dashboard' };
+    case 'c':
+      if (!a) return { page: 'browse' };
+      list = { kind: 'container', id: a };
+      tail = rest;
+      break;
+    case 'all':
+    case 'unassigned':
+    case 'archive':
+      list = { kind: head };
+      tail = a ? [a, ...rest] : [];
+      break;
+    default:
+      return { page: 'dashboard' };
+  }
+  const base = list.kind === 'container' ? `/c/${encodeURIComponent(list.id)}` : `/${list.kind}`;
+  let detail: Detail = null;
+  if (tail[0] === 'i' && tail[1]) detail = { kind: 'item', id: tail[1] };
+  else if (tail[0] === 'new' || tail[0] === 'info' || tail[0] === 'edit' || tail[0] === 'add') detail = { kind: tail[0] };
+  return { page: 'list', list, base, detail };
+}
+
+export function useView(): View {
+  const r = useRoute();
+  return useMemo(() => parseView(r.parts), [r]);
+}
+
+/** The middle pane's base path right now, if a list is showing. */
+function currentBase(): string | null {
+  const v = parseView(route.parts);
+  return v.page === 'list' ? v.base : null;
+}
+
 export const links = {
   home: () => '/',
   browse: () => '/browse',
-  container: (id: string) => `/c/${encodeURIComponent(id)}`,
-  item: (id: string, edit = false) => `/i/${encodeURIComponent(id)}${edit ? '?edit=1' : ''}`,
-  newItem: (containerId: string | null) => `/new${containerId ? `?c=${encodeURIComponent(containerId)}` : ''}`,
+  all: () => '/all',
+  unassigned: () => '/unassigned',
   archive: () => '/archive',
+  container: (id: string) => `/c/${encodeURIComponent(id)}`,
+  containerInfo: (id: string) => `/c/${encodeURIComponent(id)}/info`,
+  containerEdit: (id: string) => `/c/${encodeURIComponent(id)}/edit`,
+  /** New container inside `parentId` (or at the top level). */
+  newContainer: (parentId: string | null) => (parentId ? `/c/${encodeURIComponent(parentId)}/add` : '/all/add'),
+  /** Opens an item, keeping the current list in the middle pane when there is one. */
+  item: (id: string, edit = false, base: string | null = currentBase()) =>
+    `${base ?? ''}/i/${encodeURIComponent(id)}${edit ? '?edit=1' : ''}`,
+  newItem: (containerId: string | null) => (containerId ? `/c/${encodeURIComponent(containerId)}/new` : '/unassigned/new'),
   export: (containerId?: string | null) => `/export${containerId ? `?c=${encodeURIComponent(containerId)}` : ''}`,
   settings: (tab?: string) => `/settings${tab ? `?tab=${tab}` : ''}`,
 };
@@ -108,7 +177,7 @@ const emitToasts = () => toastSubs.forEach((f) => f());
 
 export function toast(text: string, opts: Omit<Toast, 'id' | 'text'> & { ms?: number } = {}) {
   const t: Toast = { id: nextToast++, text, tone: opts.tone, action: opts.action };
-  toasts = [...toasts.slice(-2), t];
+  toasts = [...toasts.slice(-1), t];
   emitToasts();
   setTimeout(() => dismissToast(t.id), opts.ms ?? 5000);
 }

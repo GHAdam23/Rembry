@@ -16,7 +16,7 @@ export interface SearchState {
 
 export const defaultSearch: SearchState = {
   q: '',
-  sort: 'edited',
+  sort: 'name',
   category: '',
   containerId: '',
   status: 'active',
@@ -32,10 +32,11 @@ export function itemValue(it: Item) {
   return activeUnits(it).reduce((n, u) => n + unitValue(it, u).value, 0);
 }
 
-export function runSearch(inv: Inventory, s: SearchState): Item[] {
+/** Filters and sorts `pool` (default: every item) by the search state. */
+export function runSearch(inv: Inventory, s: SearchState, pool: Item[] = inv.items): Item[] {
   const terms = s.q.toLowerCase().split(/\s+/).filter(Boolean);
   const scope = s.containerId ? inv.descendants(s.containerId) : null;
-  const out = inv.items.filter((it) => {
+  const out = pool.filter((it) => {
     const active = activeUnits(it).length > 0;
     const archived = it.instances.some((u) => u.status !== 'active');
     if (s.status === 'active' && !active) return false;
@@ -53,13 +54,17 @@ export function runSearch(inv: Inventory, s: SearchState): Item[] {
     }
     return true;
   });
+  return sortItems(out, s.sort);
+}
+
+export function sortItems(items: Item[], sort: SortKey): Item[] {
   const by: Record<SortKey, (a: Item, b: Item) => number> = {
     edited: (a, b) => b.updatedAt - a.updatedAt,
     added: (a, b) => b.createdAt - a.createdAt,
     name: (a, b) => itemTitle(a).localeCompare(itemTitle(b)),
     value: (a, b) => itemValue(b) - itemValue(a),
   };
-  return out.sort(by[s.sort]);
+  return [...items].sort(by[sort]);
 }
 
 export function categoriesInUse(inv: Inventory): string[] {

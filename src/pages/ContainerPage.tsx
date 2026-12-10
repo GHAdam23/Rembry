@@ -1,21 +1,54 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
-import { Breadcrumbs, Empty, FieldInput, FieldView, Modal, Stat, Thumb } from '../components/common';
+import { Breadcrumbs, Empty, FieldInput, FieldView, Modal, Stat } from '../components/common';
 import { Attachments } from '../components/Attachments';
 import { LocationPicker } from '../components/LocationPicker';
-import { DND_CONTAINER, DND_ITEM } from '../components/Sidebar';
-import { done, go, links, toast, useInventory, useLocalState } from '../state';
-import type { Container, FieldType, ID, Item, ItemFieldRule, LocalFieldDef } from '../db/schema';
+import { done, go, links, toast, useInventory } from '../state';
+import type { Container, FieldType, ID, ItemFieldRule, LocalFieldDef } from '../db/schema';
 import { deleteContainer, emptyRule, moveContainer, newContainer, saveContainer, uid } from '../db/ops';
-import { activeUnits, isEmptyValue, itemTitle, unitValue } from '../lib/model';
+import { isEmptyValue } from '../lib/model';
 import { money } from '../lib/format';
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
+/** Right pane for a container: details, totals and a value breakdown. */
 export function ContainerPage({ id }: { id: ID }) {
-  if (id === 'unassigned') return <UnassignedPage />;
-  if (id === 'new') return <ContainerEditor />;
   return <ContainerView id={id} />;
+}
+
+function Breakdown({ c }: { c: Container }) {
+  const inv = useInventory();
+  const kids = inv.childrenOf(c.id);
+  const here = inv.totals(c.id, false);
+  if (!kids.length) return null;
+  const rows = [
+    ...kids.map((k) => ({ key: k.id, icon: inv.iconOf(k), name: k.name, href: links.container(k.id), t: inv.totals(k.id, true) })),
+    ...(here.items ? [{ key: 'here', icon: '·', name: `Directly in ${c.name}`, href: null, t: here }] : []),
+  ];
+  const max = Math.max(1, ...rows.map((r) => r.t.value));
+  return (
+    <section className="card">
+      <h2 className="card-title">Value by location</h2>
+      <ul className="breakdown">
+        {rows.map((r) => (
+          <li key={r.key}>
+            {r.href ? (
+              <a href={`#${r.href}`} className="breakdown-name">
+                {r.icon} {r.name}
+              </a>
+            ) : (
+              <span className="breakdown-name muted">{r.name}</span>
+            )}
+            <span className="breakdown-bar" aria-hidden="true">
+              <span style={{ width: `${(r.t.value / max) * 100}%` }} />
+            </span>
+            <span className="breakdown-val">{money(r.t.value)}</span>
+            <span className="muted small breakdown-count">{r.t.items} item{r.t.items === 1 ? '' : 's'}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function Totals({ id }: { id: ID | null }) {
@@ -37,111 +70,13 @@ function Totals({ id }: { id: ID | null }) {
   );
 }
 
-function ItemRow({ it, containerId }: { it: Item; containerId: ID | null }) {
-  const inv = useInventory();
-  const here = activeUnits(it).filter((u) => (u.containerId && inv.containers.has(u.containerId) ? u.containerId : null) === containerId);
-  const n = here.reduce((s, u) => s + (u.qty || 1), 0);
-  const val = here.reduce((s, u) => s + unitValue(it, u).value, 0);
-  const sub = [it.values.brand, it.values.model, it.values.category].filter((x) => !isEmptyValue(x)).join(' · ');
-  return (
-    <li>
-      <a
-        className="item-row"
-        href={`#${links.item(it.id)}`}
-        draggable
-        onDragStart={(e) => {
-          e.dataTransfer.setData(DND_ITEM, JSON.stringify({ itemId: it.id, fromContainerId: containerId }));
-          e.dataTransfer.effectAllowed = 'move';
-        }}
-      >
-        <Thumb src={inv.coverThumb(it)} />
-        <span className="item-row-body">
-          <span className="item-row-title">
-            {itemTitle(it)} {n > 1 && <span className="qty-badge">×{n}</span>}
-          </span>
-          {sub && <span className="muted small">{sub}</span>}
-        </span>
-        <span className="item-row-value">{val ? money(val) : <span className="muted">—</span>}</span>
-      </a>
-    </li>
-  );
-}
-
-function ItemList({ items, containerId }: { items: Item[]; containerId: ID | null }) {
-  const [sort, setSort] = useLocalState<'name' | 'value' | 'recent'>('rembry.containerSort', 'name');
-  const inv = useInventory();
-  const sorted = useMemo(() => {
-    const val = (it: Item) => activeUnits(it).reduce((s, u) => s + unitValue(it, u).value, 0);
-    const arr = [...items];
-    if (sort === 'name') arr.sort((a, b) => itemTitle(a).localeCompare(itemTitle(b)));
-    if (sort === 'value') arr.sort((a, b) => val(b) - val(a));
-    if (sort === 'recent') arr.sort((a, b) => b.updatedAt - a.updatedAt);
-    return arr;
-  }, [items, sort, inv]);
-  return (
-    <div>
-      <div className="list-head">
-        <h2 className="section-title">Items ({items.length})</h2>
-        <select className="small-select" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort items">
-          <option value="name">Name</option>
-          <option value="value">Value</option>
-          <option value="recent">Recently edited</option>
-        </select>
-      </div>
-      <ul className="item-list">
-        {sorted.map((it) => (
-          <ItemRow key={it.id} it={it} containerId={containerId} />
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function SubContainers({ parent }: { parent: ID }) {
-  const inv = useInventory();
-  const kids = inv.childrenOf(parent);
-  if (!kids.length) return null;
-  return (
-    <div>
-      <h2 className="section-title">Inside ({kids.length})</h2>
-      <div className="box-grid">
-        {kids.map((k) => {
-          const t = inv.totals(k.id, true);
-          const subCount = inv.childrenOf(k.id).length;
-          return (
-            <a
-              key={k.id}
-              className="box-card"
-              href={`#${links.container(k.id)}`}
-              draggable
-              onDragStart={(e) => e.dataTransfer.setData(DND_CONTAINER, k.id)}
-            >
-              <span className="box-icon">{inv.iconOf(k)}</span>
-              <span className="box-name">{k.name}</span>
-              <span className="muted small">
-                {t.items} item{t.items === 1 ? '' : 's'}
-                {subCount ? ` · ${subCount} inside` : ''}
-              </span>
-              <span className="box-value">{t.value ? money(t.value) : ''}</span>
-            </a>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 function ContainerView({ id }: { id: ID }) {
   const inv = useInventory();
   const c = inv.containers.get(id);
-  const [editing, setEditing] = useState(false);
   const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [menu, setMenu] = useState(false);
-  useEffect(() => {
-    setEditing(false);
-    setMenu(false);
-  }, [id]);
+  useEffect(() => setMenu(false), [id]);
   if (!c) {
     return (
       <div className="page">
@@ -151,12 +86,9 @@ function ContainerView({ id }: { id: ID }) {
       </div>
     );
   }
-  if (editing) return <ContainerEditor existing={c} onDone={() => setEditing(false)} />;
 
   const type = inv.typeOf(c);
   const fields = inv.containerFieldsFor(c).filter((f) => !isEmptyValue(c.values[f.key]));
-  const items = inv.direct.get(c.id) ?? [];
-  const kids = inv.childrenOf(c.id);
 
   return (
     <div className="page container-page">
@@ -164,14 +96,11 @@ function ContainerView({ id }: { id: ID }) {
         <div className="banner-top">
           <Breadcrumbs containerId={c.parentId} emptyLabel="All locations" />
           <div className="banner-actions">
-            <button className="btn primary" onClick={() => go(links.newItem(c.id))}>
-              <Icon name="plus" size={16} /> Item
+            <button className="btn" onClick={() => setMoving(true)}>
+              <Icon name="move" size={16} /> Move
             </button>
-            <button className="btn" onClick={() => go(links.container('new') + `?parent=${encodeURIComponent(c.id)}`)}>
-              <Icon name="plus" size={16} /> Container
-            </button>
-            <button className="icon-btn" onClick={() => setEditing(true)} aria-label="Edit container" title="Edit">
-              <Icon name="pencil" />
+            <button className="btn primary icon-only-sm" onClick={() => go(links.containerEdit(c.id))} aria-label="Edit container" title="Edit">
+              <Icon name="pencil" size={16} /> <span>Edit</span>
             </button>
             <div className="menu-wrap">
               <button className="icon-btn" onClick={() => setMenu(!menu)} aria-label="More actions" aria-expanded={menu}>
@@ -179,8 +108,11 @@ function ContainerView({ id }: { id: ID }) {
               </button>
               {menu && (
                 <div className="menu" onClick={() => setMenu(false)}>
-                  <button onClick={() => setMoving(true)}>
-                    <Icon name="move" size={16} /> Move container
+                  <button onClick={() => go(links.newItem(c.id))}>
+                    <Icon name="plus" size={16} /> New item here
+                  </button>
+                  <button onClick={() => go(links.newContainer(c.id))}>
+                    <Icon name="folder" size={16} /> New container inside
                   </button>
                   <button onClick={() => go(links.export(c.id))}>
                     <Icon name="export" size={16} /> Export spreadsheet
@@ -222,21 +154,7 @@ function ContainerView({ id }: { id: ID }) {
         </section>
       )}
 
-      <SubContainers parent={c.id} />
-      {items.length > 0 && <ItemList items={items} containerId={c.id} />}
-      {items.length === 0 && kids.length === 0 && (
-        <Empty icon="folder" title="Nothing here yet">
-          <p className="muted">Add items, or add containers inside this one (a shelf, a bin, a drawer…).</p>
-          <div className="row gap center">
-            <button className="btn primary" onClick={() => go(links.newItem(c.id))}>
-              <Icon name="plus" size={16} /> Add item
-            </button>
-            <button className="btn" onClick={() => go(links.container('new') + `?parent=${encodeURIComponent(c.id)}`)}>
-              <Icon name="plus" size={16} /> Add container
-            </button>
-          </div>
-        </Empty>
-      )}
+      <Breakdown c={c} />
 
       {moving && (
         <LocationPicker
@@ -270,7 +188,7 @@ function DeleteDialog({ c, onClose }: { c: Container; onClose: () => void }) {
     await deleteContainer(c.id, withContents);
     done(`Deleted “${c.name}”`);
     onClose();
-    go(c.parentId ? links.container(c.parentId) : links.home(), true);
+    go(c.parentId ? links.container(c.parentId) : links.all(), true);
   };
   return (
     <Modal title={`Delete “${c.name}”?`} onClose={onClose}>
@@ -300,26 +218,6 @@ function DeleteDialog({ c, onClose }: { c: Container; onClose: () => void }) {
   );
 }
 
-function UnassignedPage() {
-  const inv = useInventory();
-  const items = inv.direct.get(null) ?? [];
-  return (
-    <div className="page">
-      <section className="banner">
-        <div className="banner-main">
-          <div className="banner-photo emoji">❔</div>
-          <div className="banner-text">
-            <h1>Unassigned</h1>
-            <div className="subtitle">Items without a location</div>
-          </div>
-        </div>
-        <Totals id={null} />
-      </section>
-      {items.length ? <ItemList items={items} containerId={null} /> : <Empty icon="check" title="Everything has a place" />}
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------- editor
 
 const TYPES: { value: FieldType; label: string }[] = [
@@ -333,10 +231,10 @@ const TYPES: { value: FieldType; label: string }[] = [
   { value: 'select', label: 'Choice list' },
 ];
 
-export function ContainerEditor({ existing, onDone }: { existing?: Container; onDone?: () => void }) {
+export function ContainerEditor({ existing, parentId = null }: { existing?: Container; parentId?: ID | null }) {
   const inv = useInventory();
-  const parentParam = new URLSearchParams(location.hash.split('?')[1] || '').get('parent') || null;
-  const [c, setC] = useState<Container>(() => (existing ? clone(existing) : newContainer(parentParam, '', parentParam ? null : 'ctype-property')));
+  const [c, setC] = useState<Container>(() => (existing ? clone(existing) : newContainer(parentId, '', parentId ? null : 'ctype-property')));
+  const leave = () => go(existing ? links.container(existing.id) : parentId ? links.container(parentId) : links.all(), true);
   const [picking, setPicking] = useState(false);
   const isNew = !existing;
   const type = c.typeId ? inv.types.get(c.typeId) : undefined;
@@ -350,8 +248,7 @@ export function ContainerEditor({ existing, onDone }: { existing?: Container; on
     }
     const saved = await saveContainer({ ...c, name: c.name.trim() }, isNew);
     done(isNew ? `Added “${saved.name}”` : 'Saved');
-    if (onDone) onDone();
-    else go(links.container(saved.id), true);
+    go(links.container(saved.id), true);
   };
 
   const inheritedFrom = useMemo(() => {
@@ -369,7 +266,7 @@ export function ContainerEditor({ existing, onDone }: { existing?: Container; on
         <div className="banner-top">
           <Breadcrumbs containerId={c.parentId} emptyLabel="All locations" />
           <div className="banner-actions">
-            <button className="btn" onClick={() => (onDone ? onDone() : history.back())}>
+            <button className="btn" onClick={leave}>
               Cancel
             </button>
             <button className="btn primary" onClick={() => void save()}>

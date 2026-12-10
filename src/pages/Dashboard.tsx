@@ -57,7 +57,7 @@ export function Dashboard() {
             Google Drive in Settings to back up and sync between your phone and computer.
           </p>
           <div className="row gap center">
-            <button className="btn primary" onClick={() => go(links.container('new'))}>
+            <button className="btn primary" onClick={() => go(links.newContainer(null))}>
               <Icon name="plus" size={16} /> Add your first location
             </button>
             <button className="btn" onClick={() => go(links.newItem(null))}>
@@ -99,7 +99,7 @@ export function Dashboard() {
           <input type="search" placeholder="Search everything: names, brands, serial numbers, notes, places…" value={s.q} onChange={(e) => setSearch({ q: e.target.value })} />
         </div>
         <SearchFilters />
-        {isFiltering(s) || s.sort !== 'edited' ? <ResultList limit={50} /> : <p className="muted small">Type to search, or change the sort or filters to list items.</p>}
+        {isFiltering(s) || s.sort !== 'name' ? <ResultList limit={50} /> : <p className="muted small">Type to search, or change the sort or filters to list items.</p>}
       </section>
 
       <div className="two-col">

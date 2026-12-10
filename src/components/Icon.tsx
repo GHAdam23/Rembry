@@ -32,6 +32,7 @@ const PATHS: Record<string, string> = {
   restore: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   drag: 'M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16v-5M12 8h.01',
   external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
 };
 

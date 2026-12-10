@@ -2,7 +2,7 @@ import { useMemo, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { Icon } from './Icon';
 import { SyncIndicator } from './SyncIndicator';
 import { Thumb } from './common';
-import { doRedo, doUndo, done, go, links, toast, useHistoryState, useInventory, useLocalState, useRoute } from '../state';
+import { doRedo, doUndo, done, go, links, toast, useHistoryState, useInventory, useLocalState, useView } from '../state';
 import { categoriesInUse, defaultSearch, isFiltering, itemValue, runSearch, type SearchState } from '../lib/search';
 import { db } from '../db/db';
 import { itemTitle, quantityOf } from '../lib/model';
@@ -40,7 +40,7 @@ export function useSearch() {
 export const DND_CONTAINER = 'application/x-rembry-container';
 export const DND_ITEM = 'application/x-rembry-item';
 
-async function handleDrop(e: DragEvent, targetId: ID | null, name: string) {
+export async function handleDrop(e: DragEvent, targetId: ID | null, name: string) {
   e.preventDefault();
   const cid = e.dataTransfer.getData(DND_CONTAINER);
   const item = e.dataTransfer.getData(DND_ITEM);
@@ -62,6 +62,26 @@ async function handleDrop(e: DragEvent, targetId: ID | null, name: string) {
   }
 }
 
+/** Props that make an element accept dragged containers and items. */
+export function useDropTarget(targetId: ID | null, name: string) {
+  const [over, setOver] = useState(false);
+  return {
+    over,
+    props: {
+      onDragOver: (e: DragEvent) => {
+        if (![...e.dataTransfer.types].some((t) => t === DND_CONTAINER || t === DND_ITEM)) return;
+        e.preventDefault();
+        setOver(true);
+      },
+      onDragLeave: () => setOver(false),
+      onDrop: (e: DragEvent) => {
+        setOver(false);
+        void handleDrop(e, targetId, name);
+      },
+    },
+  };
+}
+
 // ------------------------------------------------------------------ tree
 
 function TreeNode({ c, depth, activeId, open, toggle }: { c: Container; depth: number; activeId: ID | null; open: Set<ID>; toggle: (id: ID) => void }) {
@@ -69,26 +89,18 @@ function TreeNode({ c, depth, activeId, open, toggle }: { c: Container; depth: n
   const kids = inv.childrenOf(c.id);
   const isOpen = open.has(c.id);
   const t = inv.totals(c.id, true);
-  const [over, setOver] = useState(false);
+  const drop = useDropTarget(c.id, c.name);
   return (
     <li>
       <div
-        className={`tree-row ${activeId === c.id ? 'active' : ''} ${over ? 'drop-over' : ''}`}
+        className={`tree-row ${activeId === c.id ? 'active' : ''} ${drop.over ? 'drop-over' : ''}`}
         style={{ paddingLeft: 6 + depth * 16 }}
         draggable
         onDragStart={(e) => {
           e.dataTransfer.setData(DND_CONTAINER, c.id);
           e.dataTransfer.effectAllowed = 'move';
         }}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setOver(true);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          setOver(false);
-          void handleDrop(e, c.id, c.name);
-        }}
+        {...drop.props}
       >
         <button className={`tree-toggle ${kids.length ? '' : 'invisible'}`} onClick={() => toggle(c.id)} aria-label={isOpen ? 'Collapse' : 'Expand'} aria-expanded={isOpen}>
           <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={14} />
@@ -112,10 +124,10 @@ function TreeNode({ c, depth, activeId, open, toggle }: { c: Container; depth: n
 
 function Tree() {
   const inv = useInventory();
-  const route = useRoute();
+  const view = useView();
   // Stores containers whose open/closed state differs from the default (top level open, the rest closed).
   const [flipped, setFlipped] = useLocalState<ID[]>('rembry.treeFlipped', []);
-  const activeId = route.parts[0] === 'c' ? route.parts[1] : null;
+  const activeId = view.page === 'list' && view.list.kind === 'container' ? view.list.id : null;
   const roots = inv.childrenOf(null);
   const open = useMemo(() => {
     const f = new Set(flipped);
@@ -129,13 +141,12 @@ function Tree() {
     return s;
   }, [flipped, activeId, inv]);
   const toggle = (id: ID) => setFlipped(flipped.includes(id) ? flipped.filter((x) => x !== id) : [...flipped, id]);
-  const unassigned = inv.totals(null, false);
   const [over, setOver] = useState(false);
   return (
     <div className="tree">
       <div className="tree-head">
         <span>Locations</span>
-        <button className="link-btn" onClick={() => go(links.container('new') + '?parent=')}>
+        <button className="link-btn" onClick={() => go(links.newContainer(null))}>
           <Icon name="plus" size={14} /> Add
         </button>
       </div>
@@ -161,31 +172,20 @@ function Tree() {
           ))}
         </ul>
       )}
-      {unassigned.units > 0 && (
-        <a className={`tree-row tree-special ${route.parts[0] === 'c' && route.parts[1] === 'unassigned' ? 'active' : ''}`} href={`#${links.container('unassigned')}`}>
-          <span className="tree-icon">❔</span>
-          <span className="tree-name">Unassigned</span>
-          <span className="tree-meta">{unassigned.units}</span>
-        </a>
-      )}
-      <a className={`tree-row tree-special ${route.parts[0] === 'archive' ? 'active' : ''}`} href={`#${links.archive()}`}>
-        <span className="tree-icon">🗃️</span>
-        <span className="tree-name">Archive</span>
-      </a>
     </div>
   );
 }
 
 // ------------------------------------------------------------------ search
 
-export function SearchFilters() {
+export function SearchFilters({ compact, hideLocation, hideStatus }: { compact?: boolean; hideLocation?: boolean; hideStatus?: boolean } = {}) {
   const inv = useInventory();
   const s = useSearch();
   const cats = categoriesInUse(inv);
   const allContainers = [...inv.containers.values()].map((c) => ({ id: c.id, path: inv.pathString(c.id) })).sort((a, b) => a.path.localeCompare(b.path));
   return (
-    <div className="filters">
-      <label>
+    <div className={`filters ${compact ? 'filters-compact' : ''}`}>
+      {!compact && <label>
         Sort
         <select value={s.sort} onChange={(e) => setSearch({ sort: e.target.value as SearchState['sort'] })}>
           <option value="edited">Recently edited</option>
@@ -193,15 +193,15 @@ export function SearchFilters() {
           <option value="name">Name (A–Z)</option>
           <option value="value">Value (high–low)</option>
         </select>
-      </label>
-      <label>
+      </label>}
+      {!hideStatus && <label>
         Status
         <select value={s.status} onChange={(e) => setSearch({ status: e.target.value as SearchState['status'] })}>
           <option value="active">In inventory</option>
           <option value="archived">Archived</option>
           <option value="all">All</option>
         </select>
-      </label>
+      </label>}
       <label>
         Category
         <select value={s.category} onChange={(e) => setSearch({ category: e.target.value })}>
@@ -211,7 +211,7 @@ export function SearchFilters() {
           ))}
         </select>
       </label>
-      <label>
+      {!hideLocation && <label>
         Location
         <select value={s.containerId} onChange={(e) => setSearch({ containerId: e.target.value })}>
           <option value="">Anywhere</option>
@@ -221,7 +221,7 @@ export function SearchFilters() {
             </option>
           ))}
         </select>
-      </label>
+      </label>}
       <label>
         Photos
         <select value={s.photos} onChange={(e) => setSearch({ photos: e.target.value as SearchState['photos'] })}>
@@ -245,10 +245,10 @@ export function SearchFilters() {
 export function ResultList({ limit }: { limit?: number }) {
   const inv = useInventory();
   const s = useSearch();
-  const route = useRoute();
+  const view = useView();
   const results = useMemo(() => runSearch(inv, s), [inv, s]);
   const shown = limit ? results.slice(0, limit) : results;
-  const activeId = route.parts[0] === 'i' ? route.parts[1] : null;
+  const activeId = view.page === 'list' && view.detail?.kind === 'item' ? view.detail.id : null;
   return (
     <div className="results">
       <div className="results-count muted small">
@@ -284,15 +284,29 @@ export function ResultList({ limit }: { limit?: number }) {
   );
 }
 
-// ------------------------------------------------------------------ sidebar
+// ------------------------------------------------------------------ left pane
 
-export function Sidebar() {
-  const s = useSearch();
-  const [showFilters, setShowFilters] = useState(false);
-  const { canUndo, canRedo } = useHistoryState();
-  const searching = isFiltering(s);
+function NavLink({ href, icon, label, count, active }: { href: string; icon: string; label: string; count?: number; active: boolean }) {
   return (
-    <aside className="sidebar">
+    <a href={`#${href}`} className={`nav-link ${active ? 'active' : ''}`}>
+      <span className="nav-icon">{icon}</span>
+      <span className="tree-name">{label}</span>
+      {count !== undefined && count > 0 && <span className="tree-meta">{count}</span>}
+    </a>
+  );
+}
+
+/** Left pane: where to look. Shortcuts, then the location tree. */
+export function NavPane() {
+  const inv = useInventory();
+  const view = useView();
+  const { canUndo, canRedo } = useHistoryState();
+  const kind = view.page === 'list' ? view.list.kind : view.page;
+  const live = inv.items.filter((i) => i.instances.some((u) => u.status === 'active')).length;
+  const archived = inv.items.filter((i) => i.instances.some((u) => u.status !== 'active')).length;
+  const unassigned = inv.totals(null, false).items;
+  return (
+    <aside className="nav-pane">
       <header className="side-head">
         <a href="#/" className="brand" aria-label="Rembry dashboard">
           <img src="icon.svg" alt="" width={26} height={26} />
@@ -305,34 +319,25 @@ export function Sidebar() {
           <button className="icon-btn" onClick={() => void doRedo()} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
             <Icon name="redo" />
           </button>
-          <SyncIndicator />
         </div>
       </header>
-      <div className="searchbar">
-        <div className="search-input">
-          <Icon name="search" size={16} />
-          <input
-            type="search"
-            placeholder="Search items, serials, places…"
-            value={s.q}
-            onChange={(e) => setSearch({ q: e.target.value })}
-            aria-label="Search inventory"
-          />
-        </div>
-        <button className={`icon-btn ${showFilters || searching ? 'on' : ''}`} onClick={() => setShowFilters(!showFilters)} aria-label="Filters and sort" aria-expanded={showFilters}>
-          <Icon name="filter" />
-        </button>
+      <div className="side-sync">
+        <SyncIndicator />
       </div>
-      {showFilters && <SearchFilters />}
-      <div className="side-scroll">{searching || showFilters ? <ResultList /> : <Tree />}</div>
+      <div className="side-scroll">
+        <nav className="nav-links">
+          <NavLink href={links.home()} icon="📊" label="Dashboard" active={kind === 'dashboard'} />
+          <NavLink href={links.all()} icon="🗂️" label="All items" count={live} active={kind === 'all'} />
+          {unassigned > 0 && <NavLink href={links.unassigned()} icon="❔" label="Unassigned" count={unassigned} active={kind === 'unassigned'} />}
+          <NavLink href={links.archive()} icon="🗃️" label="Archive" count={archived} active={kind === 'archive'} />
+        </nav>
+        <Tree />
+      </div>
       <nav className="side-nav">
-        <a href="#/" className="side-nav-link">
-          <Icon name="dashboard" /> Dashboard
-        </a>
-        <a href={`#${links.export()}`} className="side-nav-link">
+        <a href={`#${links.export()}`} className={`side-nav-link ${kind === 'export' ? 'on' : ''}`}>
           <Icon name="export" /> Export
         </a>
-        <a href={`#${links.settings()}`} className="side-nav-link">
+        <a href={`#${links.settings()}`} className={`side-nav-link ${kind === 'settings' ? 'on' : ''}`}>
           <Icon name="settings" /> Settings
         </a>
       </nav>

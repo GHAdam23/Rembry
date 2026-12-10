@@ -116,14 +116,18 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
     const saved = await saveItem(draft, isNew);
     setEditing(false);
     done(isNew ? `Added “${itemTitle(saved)}”` : 'Saved');
-    if (isNew) go(links.item(saved.id), true);
+    if (isNew) {
+      // Show the new item in the list of the place it was saved to.
+      const loc = activeUnits(saved)[0]?.containerId ?? null;
+      go(links.item(saved.id, false, loc && inv.containers.has(loc) ? links.container(loc) : links.unassigned()), true);
+    }
     else if (location.hash.includes('edit=1')) go(links.item(saved.id), true);
   };
 
   const cancel = () => {
     if (dirty && !confirm('Discard your changes?')) return;
     if (isNew) {
-      history.back();
+      go(newIn ? links.container(newIn) : links.all(), true);
       return;
     }
     setDraft(clone(stored!));
@@ -169,7 +173,7 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
     if (!confirm(`Delete “${itemTitle(item)}” permanently? (Tip: use Archive for sold or lost items to keep a record.)`)) return;
     await deleteItem(item.id);
     done('Item deleted');
-    go(primaryLoc ? links.container(primaryLoc) : links.home(), true);
+    go(primaryLoc ? links.container(primaryLoc) : links.all(), true);
   };
 
   const qty = quantityOf(item);
@@ -186,7 +190,15 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
       {/* ------------------------------------------------ banner */}
       <section className="banner">
         <div className="banner-top">
-          {sameLoc ? <Breadcrumbs containerId={units[0]?.containerId ?? null} /> : <span className="muted small">{units.length} locations</span>}
+          {units.length === 0 && archivedUnits.length > 0 ? (
+            <a className="crumb small" href="#/archive">
+              🗃️ Archive · from {archivedUnits[0].archivedFromPath || 'unknown'}
+            </a>
+          ) : sameLoc ? (
+            <Breadcrumbs containerId={units[0]?.containerId ?? null} />
+          ) : (
+            <span className="muted small">{units.length} locations</span>
+          )}
           <div className="banner-actions">
             {editing ? (
               <>

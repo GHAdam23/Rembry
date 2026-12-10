@@ -4,7 +4,13 @@ Rembry keeps track of what you own, what it's worth, and where it lives. It runs
 
 ## Features
 
-- **Containers, nested as deep as you like.** For example: Home › Garage › Workshop › Tools Bin. Each level shows its sub-containers and items side by side, breadcrumb links, photos and documents, its own fields, and value totals for that level and for everything inside. Rearrange by dragging containers in the sidebar tree or with **Move container**.
+- **Three-pane layout, like 1Password.**
+  - Left: Dashboard, All items, Unassigned, Archive, and the location tree.
+  - Middle: the selected container's sub-containers and items. Search is scoped to that container, with sort, filters and an "Everything inside" toggle.
+  - Right: details for the selected item or container.
+  - On phones the panes stack (locations, then list, then details) with a back button.
+  - Each selection has its own URL (e.g. `#/c/<container>/i/<item>`), so browser back/forward works.
+- **Containers, nested as deep as you like.** For example: Home › Garage › Workshop › Tools Bin. Each level shows its sub-containers and items side by side, breadcrumb links, photos and documents, its own fields, and value totals for that level and for everything inside. Rearrange by dragging containers (in the tree or the middle list) or with **Move**. Container details include a value breakdown by sub-location.
 - **Container types** (Property, Room, Bin, Vehicle, Closet…) each have their own fields, such as a VIN or an insurance policy #, and can hide item fields that don't apply. Any container can also customize item fields for itself and everything inside it.
 - **Item pages** can be saved with just one field filled in. The banner holds the shared details: brand, model, category, short and long description, UPC, quantity, tags, photos, manuals. Set a quantity above 1 and the unit details repeat for each unit: serial number, asset number, condition, purchase date and price, vendor, cost to replace, life span, warranty, location, notes, photos. Identical bulk items (40 screws) can stay as one record.
 - **Edit only with the pencil.** Pages open read-only.

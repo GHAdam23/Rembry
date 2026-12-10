@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Icon } from './Icon';
-import { dismissToast, go, links, useInventory, useToasts } from '../state';
+import { dismissToast, links, useInventory, useToasts } from '../state';
 import type { FieldValue, ID } from '../db/schema';
 import type { FieldLike } from '../lib/model';
 import { displayValue } from '../lib/format';
@@ -74,7 +74,7 @@ export function Breadcrumbs({ containerId, linkLast = true, emptyLabel = 'Unassi
   const path = inv.path(containerId);
   return (
     <nav className="crumbs" aria-label="Location">
-      <a href="#/browse" className="crumb crumb-home" onClick={(e) => { e.preventDefault(); go(links.home()); }} aria-label="All locations">
+      <a href="#/browse" className="crumb crumb-home" aria-label="All locations">
         <Icon name="home" size={14} />
       </a>
       {path.length === 0 && emptyLabel && <span className="crumb muted">{emptyLabel}</span>}

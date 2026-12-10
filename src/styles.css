@@ -15,7 +15,8 @@
   --ok: #2e7d4f;
   --radius: 12px;
   --shadow: 0 1px 2px rgba(20, 30, 25, 0.06), 0 4px 16px rgba(20, 30, 25, 0.05);
-  --side-w: 320px;
+  --side-w: 248px;
+  --list-w: 360px;
   color-scheme: light;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
   font-size: 15px;
@@ -303,10 +304,13 @@ textarea {
 /* ---------------------------------------------------------------- layout */
 .app {
   display: grid;
-  grid-template-columns: var(--side-w) 1fr;
+  grid-template-columns: var(--side-w) var(--list-w) 1fr;
   height: 100%;
 }
-.sidebar {
+.full-pane {
+  grid-column: 2 / 4;
+}
+.nav-pane {
   display: flex;
   flex-direction: column;
   background: var(--side);
@@ -347,6 +351,13 @@ textarea {
   display: flex;
   align-items: center;
   gap: 2px;
+}
+.side-sync {
+  padding: 0 12px 8px;
+}
+.side-sync .sync {
+  width: 100%;
+  justify-content: flex-start;
 }
 .brand {
   display: flex;
@@ -1259,7 +1270,7 @@ details[open] > summary.card-title {
   flex-direction: column;
   gap: 8px;
   z-index: 60;
-  width: calc(var(--side-w) - 24px);
+  width: 340px;
 }
 .toast {
   display: flex;
@@ -1591,6 +1602,244 @@ table.preview {
   text-decoration: line-through;
 }
 
+/* ---------------------------------------------------------------- left pane */
+.nav-links {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 6px 10px;
+  gap: 1px;
+}
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: var(--ink);
+}
+.nav-link:hover {
+  background: rgba(127, 127, 127, 0.1);
+}
+.nav-link.active,
+.side-nav-link.on {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 650;
+}
+.nav-icon {
+  width: 20px;
+  text-align: center;
+}
+
+/* ---------------------------------------------------------------- middle pane */
+.list-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+.list-top {
+  display: flex;
+  gap: 4px;
+  padding: 12px 12px 8px;
+}
+.icon-btn.tiny {
+  width: 24px;
+  height: 24px;
+}
+.filters-compact {
+  padding: 0 12px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.list-head-bar {
+  padding: 6px 14px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.list-head-bar .crumbs {
+  font-size: 0.78rem;
+  margin-bottom: 2px;
+}
+.list-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.list-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-title-icon {
+  font-size: 1.2rem;
+}
+.info-btn {
+  display: none;
+}
+.list-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.list-tools .small-select {
+  flex: none;
+}
+.list-tools .check {
+  padding: 0;
+  white-space: nowrap;
+}
+.list-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 8px 24px;
+}
+.rows-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  padding: 10px 8px 4px;
+}
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.row-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 10px;
+  color: var(--ink);
+  min-width: 0;
+}
+.row-link:hover {
+  background: rgba(127, 127, 127, 0.08);
+}
+.row-link.selected {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+.row-link.selected .row-sub,
+.row-link.selected .row-note,
+.row-link.selected .qty-badge {
+  color: inherit;
+  opacity: 0.85;
+}
+.row-link.drop-over {
+  outline: 2px dashed var(--primary);
+  background: var(--primary-soft);
+}
+.row-box-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  flex: none;
+}
+.row-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.row-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-sub {
+  font-size: 0.8rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-note {
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.row-chevron {
+  color: var(--muted);
+  flex: none;
+}
+.list-empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 30px 16px;
+}
+
+/* value breakdown on container details */
+.breakdown {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.breakdown li {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.3fr) 1fr auto 70px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+.breakdown li + li {
+  border-top: 1px solid var(--line);
+}
+.breakdown-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.breakdown-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.breakdown-bar span {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  border-radius: 4px;
+}
+.breakdown-val {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.breakdown-count {
+  text-align: right;
+}
+
+@media (max-width: 1180px) {
+  :root {
+    --side-w: 210px;
+    --list-w: 300px;
+  }
+  .detail-pane .page {
+    padding: 16px 16px 80px;
+  }
+}
+
 /* ---------------------------------------------------------------- mobile */
 .mobile-top,
 .tabbar {
@@ -1603,7 +1852,7 @@ table.preview {
     flex-direction: column;
     height: 100%;
   }
-  .app.mobile .sidebar {
+  .app.mobile .nav-pane {
     flex: 1;
     border-right: 0;
     min-height: 0;
@@ -1611,8 +1860,22 @@ table.preview {
   .app.mobile .side-nav {
     display: none;
   }
-  .content {
+  .mobile-main {
     flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .mobile-main.content {
+    display: block;
+  }
+  .mobile-main > .nav-pane,
+  .mobile-main > .list-pane {
+    flex: 1;
+    border: 0;
+  }
+  .info-btn {
+    display: inline-flex !important;
   }
   .mobile-top {
     display: flex;
