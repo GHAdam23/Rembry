@@ -1,6 +1,8 @@
 // Minimal Google Drive v3 REST client + Google Identity Services token handling.
 // Uses the `drive.file` scope: Rembry can only see files it created itself.
 
+import { GOOGLE_CLIENT_ID } from '../config';
+
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
@@ -28,7 +30,12 @@ export class AuthRequiredError extends Error {
 }
 
 export function getClientId(): string {
-  return localStorage.getItem(CLIENT_KEY) || import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+  return localStorage.getItem(CLIENT_KEY) || builtInClientId();
+}
+
+/** The client ID this build ships with, if any. */
+export function builtInClientId(): string {
+  return GOOGLE_CLIENT_ID || import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 }
 
 export function setClientId(id: string) {
@@ -170,7 +177,31 @@ function multipart(meta: object, body: Blob, mime: string) {
   return { blob, type: `multipart/related; boundary=${boundary}` };
 }
 
+/** Multipart uploads are limited to 5 MB; larger files (e.g. PDF manuals) use a resumable session. */
+const MULTIPART_LIMIT = 4 * 1024 * 1024;
+
+async function uploadResumable(name: string, parentId: string, body: Blob, mime: string): Promise<DriveFile> {
+  const start = await call(`${UPLOAD}/files?uploadType=resumable&fields=id,name,modifiedTime,md5Checksum,version`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(body.size) },
+    body: JSON.stringify({ name, parents: [parentId], mimeType: mime }),
+  });
+  const session = start.headers.get('Location');
+  if (!session) throw new Error('Google Drive: no upload session returned');
+  const res = await fetch(session, { method: 'PUT', headers: { 'Content-Type': mime }, body });
+  if (!res.ok) throw new Error(`Google Drive upload failed: ${res.status}`);
+  return res.json();
+}
+
 export async function uploadNew(name: string, parentId: string, body: Blob, mime: string): Promise<DriveFile> {
+  if (body.size > MULTIPART_LIMIT) {
+    try {
+      return await uploadResumable(name, parentId, body, mime);
+    } catch (e) {
+      if (e instanceof AuthRequiredError) throw e;
+      console.warn('Resumable upload failed; trying a single request', e);
+    }
+  }
   const { blob, type } = multipart({ name, parents: [parentId], mimeType: mime }, body, mime);
   const res = await call(`${UPLOAD}/files?uploadType=multipart&fields=id,name,modifiedTime,md5Checksum,version`, {
     method: 'POST',

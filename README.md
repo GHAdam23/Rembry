@@ -44,20 +44,25 @@ npm test           # unit tests
 npm run build      # production build in dist/
 ```
 
+### Going live (one-time)
+
+The app is published to **https://ghadam23.github.io/Rembry/** by `.github/workflows/deploy.yml` on every push to the default branch.
+
+1. **Turn on GitHub Pages:** in the repository, go to **Settings › Pages** and set **Source** to **GitHub Actions**. GitHub Pages needs the repository to be **public**, or a paid GitHub plan for a private one. The code holds no personal data; your inventory lives only on your devices and in your Google Drive.
+2. **Re-run the deploy:** open **Actions › Deploy to GitHub Pages › Run workflow**, or push any commit.
+
 ### Connecting Google Drive (one-time)
 
 Rembry has no server, so it needs an OAuth client ID from your own Google Cloud project. It's free.
 
 1. Go to <https://console.cloud.google.com/>, create a project (e.g. "Rembry"), then open **APIs & Services › Library**, search for **Google Drive API** and click **Enable**.
-2. **APIs & Services › OAuth consent screen**: choose *External*, fill in the app name and your email, and add yourself under **Test users**. You can leave it in "Testing" for personal use.
-3. **APIs & Services › Credentials › Create credentials › OAuth client ID**: choose *Web application*. Under **Authorized JavaScript origins**, add every address you'll open Rembry from, for example `http://localhost:5173` and `https://<your-github-user>.github.io`.
-4. Copy the client ID (`…apps.googleusercontent.com`). In Rembry, go to **Settings › Sync & backup**, paste it, and click **Connect Google Drive**. Do the same on each device. Alternatively, build with `VITE_GOOGLE_CLIENT_ID` set (the deploy workflow reads the `GOOGLE_CLIENT_ID` repository variable), and the field is pre-filled.
+2. **Google Auth Platform / OAuth consent screen:** set **Audience** to *External*, fill in the app name and your email, and add your Google account under **Test users**. "Testing" mode is fine for personal use.
+3. **Clients › Create client:** choose *Web application*. Under **Authorized JavaScript origins**, add `https://ghadam23.github.io` (no path) and, for local development, `http://localhost:5173`. Redirect URIs aren't needed.
+4. Copy the client ID (`…apps.googleusercontent.com`) and put it in `src/config.ts`; it isn't a secret. Every device then only needs **Connect Google Drive**. Alternatively, paste it into **Settings › Sync & backup** on each device.
+
+On a second device, open the site and click **Connect Google Drive** on the welcome screen *before* adding anything; your inventory downloads from Drive.
 
 Google's browser sign-in tokens last about an hour. When one expires, the indicator shows **Reconnect**. Tap it to continue; nothing is lost in the meantime, because changes stay on the device until they sync.
-
-### Hosting on GitHub Pages
-
-`.github/workflows/deploy.yml` builds and publishes the app on every push to `main`. In the repository, go to **Settings › Pages** and set **Source** to *GitHub Actions*. Optionally, add a repository variable `GOOGLE_CLIENT_ID`. The app will be at `https://<user>.github.io/<repo>/`. Open it on your phone and use **Add to Home Screen** to install it.
 
 ## Project layout
 

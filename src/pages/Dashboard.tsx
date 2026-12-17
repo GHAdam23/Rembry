@@ -7,6 +7,7 @@ import { itemTitle } from '../lib/model';
 import { money, dateTime } from '../lib/format';
 import { isFiltering } from '../lib/search';
 import { loadSampleData } from '../db/sample';
+import { isSyncEnabled } from '../sync/engine';
 import type { Item } from '../db/schema';
 
 function RecentList({ title, items, field }: { title: string; items: Item[]; field: 'createdAt' | 'updatedAt' }) {
@@ -54,7 +55,7 @@ export function Dashboard() {
         <Empty icon="home" title="Welcome to Rembry">
           <p className="muted">
             Start with a place, such as your home, then add rooms, shelves and bins inside it. Add items wherever they live. Everything is saved on this device; connect
-            Google Drive in Settings to back up and sync between your phone and computer.
+            Google Drive to back up and sync between your phone and computer. Already use Rembry on another device? Connect Google Drive first and your inventory will appear.
           </p>
           <div className="row gap center">
             <button className="btn primary" onClick={() => go(links.newContainer(null))}>
@@ -63,6 +64,11 @@ export function Dashboard() {
             <button className="btn" onClick={() => go(links.newItem(null))}>
               <Icon name="plus" size={16} /> Add an item
             </button>
+            {!isSyncEnabled() && (
+              <button className="btn" onClick={() => go(links.settings('sync'))}>
+                <Icon name="cloud" size={16} /> Connect Google Drive
+              </button>
+            )}
             <button className="btn" onClick={() => void loadSampleData()}>
               Try with sample data
             </button>

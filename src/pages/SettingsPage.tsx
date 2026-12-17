@@ -9,7 +9,7 @@ import type { ContainerType, FieldDef, FieldScope, FieldType, Snapshot } from '.
 import { SYNCED_TABLES } from '../db/schema';
 import { mergeSnapshots } from '../sync/merge';
 import { connectDrive, disconnectDrive, getStatus, isSyncEnabled, subscribeStatus, syncNow } from '../sync/engine';
-import { getClientId, setClientId } from '../sync/drive';
+import { builtInClientId, getClientId, setClientId } from '../sync/drive';
 import { downloadBlob } from '../lib/export';
 import { dateTime, relTime } from '../lib/format';
 import { loadSampleData } from '../db/sample';
@@ -122,19 +122,19 @@ function SyncTab() {
           </div>
         ) : (
           <>
-            <label className="stack">
-              Google OAuth client ID
-              <input value={clientId} onChange={(e) => setCid(e.target.value)} placeholder="1234567890-abc.apps.googleusercontent.com" spellCheck={false} />
-            </label>
-            <p className="muted small">
-              One-time setup: create a free OAuth client ID (type “Web application”) in Google Cloud Console with this site’s address as an authorized JavaScript origin,
-              and enable the Google Drive API. The README has step-by-step instructions.
-            </p>
+            {builtInClientId() ? (
+              <details className="small">
+                <summary className="muted">Advanced: use a different Google client ID</summary>
+                <ClientIdField clientId={clientId} setCid={setCid} />
+              </details>
+            ) : (
+              <ClientIdField clientId={clientId} setCid={setCid} />
+            )}
             <button
               className="btn primary"
               disabled={busy || !clientId.trim()}
               onClick={wrap(async () => {
-                setClientId(clientId);
+                setClientId(clientId === builtInClientId() ? '' : clientId);
                 await connectDrive();
                 toast('Connected to Google Drive');
               })}
@@ -192,6 +192,21 @@ function SyncTab() {
           </button>
         </div>
       </section>
+    </>
+  );
+}
+
+function ClientIdField({ clientId, setCid }: { clientId: string; setCid: (v: string) => void }) {
+  return (
+    <>
+      <label className="stack">
+        Google OAuth client ID
+        <input value={clientId} onChange={(e) => setCid(e.target.value)} placeholder="1234567890-abc.apps.googleusercontent.com" spellCheck={false} />
+      </label>
+      <p className="muted small">
+        Create a free OAuth client ID (type “Web application”) in Google Cloud Console with <b>{location.origin}</b> as an authorized JavaScript origin, and enable the
+        Google Drive API. The README has step-by-step instructions.
+      </p>
     </>
   );
 }
