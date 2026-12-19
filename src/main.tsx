@@ -6,6 +6,10 @@ import { InventoryProvider, toast } from './state';
 import { ensureSeeded } from './db/db';
 import { startSync } from './sync/engine';
 import './styles.css';
+import { applyTheme } from './lib/theme';
+
+applyTheme();
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
 
 async function boot() {
   // Ask the browser not to evict our data under storage pressure.

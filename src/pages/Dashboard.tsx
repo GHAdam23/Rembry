@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Icon } from '../components/Icon';
-import { Empty, Stat, Thumb } from '../components/common';
+import { BoxIcon, Empty, Stat, Thumb } from '../components/common';
 import { ResultList, SearchFilters, setSearch, useSearch } from '../components/Sidebar';
 import { go, links, useInventory } from '../state';
 import { itemTitle } from '../lib/model';
@@ -8,6 +8,9 @@ import { money, dateTime } from '../lib/format';
 import { isFiltering } from '../lib/search';
 import { loadSampleData } from '../db/sample';
 import { isSyncEnabled } from '../sync/engine';
+import { GapFinder } from '../components/GapFinder';
+import { QuickAddForm } from '../components/QuickAdd';
+import { allLoans, dueText, loanState } from '../lib/loans';
 import type { Item } from '../db/schema';
 
 function RecentList({ title, items, field }: { title: string; items: Item[]; field: 'createdAt' | 'updatedAt' }) {
@@ -22,7 +25,7 @@ function RecentList({ title, items, field }: { title: string; items: Item[]; fie
           {items.map((it) => (
             <li key={it.id}>
               <a href={`#${links.item(it.id)}`} className="recent-row">
-                <Thumb src={inv.coverThumb(it)} size={36} />
+                <Thumb src={inv.coverThumb(it)} category={it.values.category ?? ''} size={36} />
                 <span className="result-body">
                   <span className="result-title">{itemTitle(it)}</span>
                   <span className="muted small">{inv.pathString(it.instances.find((u) => u.status === 'active')?.containerId ?? null)}</span>
@@ -36,6 +39,44 @@ function RecentList({ title, items, field }: { title: string; items: Item[]; fie
         </ul>
       )}
     </section>
+  );
+}
+
+/** Loans coming due and the Inbox, when there's something to say. */
+function DashAlerts() {
+  const inv = useInventory();
+  const loans = allLoans(inv);
+  const inbox = inv.items.filter((i) => i.inbox);
+  return (
+    <div className="dash-alerts">
+      <section className="card">
+        <h2 className="card-title">⚡ Quick add</h2>
+        <QuickAddForm />
+        <p className="muted small">
+          Just a name now, details later. {inbox.length > 0 && <a href={`#${links.inbox()}`}>📥 {inbox.length} in your Inbox</a>}
+        </p>
+      </section>
+      {loans.length > 0 && (
+        <section className="card">
+          <h2 className="card-title">
+            <a href={`#${links.loans()}`}>🤝 On loan · {loans.length}</a>
+          </h2>
+          <ul className="recent">
+            {loans.slice(0, 4).map((e) => (
+              <li key={e.key}>
+                <a href={`#${e.kind === 'unit' ? links.item(e.item.id, false, links.loans()) : links.container(e.container.id)}`} className="recent-row">
+                  <span className="result-body">
+                    <span className="result-title">{e.title}</span>
+                    <span className="muted small">{e.loan.to}</span>
+                  </span>
+                  <span className={`loan-pill ${loanState(e.loan)}`}>{dueText(e.loan)}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }
 
@@ -98,6 +139,10 @@ export function Dashboard() {
         <Stat label="Archived" value={archived} sub={<a href={`#${links.archive()}`}>View archive</a>} />
       </div>
 
+      <DashAlerts />
+
+      <GapFinder />
+
       <section className="card">
         <h2 className="card-title">Search &amp; filter</h2>
         <div className="search-input big">
@@ -121,7 +166,7 @@ export function Dashboard() {
               const ct = inv.totals(c.id, true);
               return (
                 <a key={c.id} className="box-card" href={`#${links.container(c.id)}`}>
-                  <span className="box-icon">{inv.iconOf(c)}</span>
+                  <span className="box-icon"><BoxIcon c={c} /></span>
                   <span className="box-name">{c.name}</span>
                   <span className="muted small">{ct.items} items</span>
                   <span className="box-value">{money(ct.value)}</span>

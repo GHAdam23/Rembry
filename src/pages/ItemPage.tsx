@@ -1,12 +1,15 @@
+import { categoryLook } from '../lib/theme';
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
-import { Breadcrumbs, Empty, FieldInput, FieldView, Modal } from '../components/common';
+import { Breadcrumbs, Empty, NumberInput, FieldInput, FieldView, Modal } from '../components/common';
 import { Attachments } from '../components/Attachments';
 import { LocationPicker } from '../components/LocationPicker';
+import { LoanDialog, LoanStrip } from '../components/LoanDialog';
+import { containerLoan, loanState } from '../lib/loans';
 import { done, go, links, toast, useInventory } from '../state';
-import type { FieldValue, ID, Instance, InstanceStatus, Item } from '../db/schema';
+import type { FieldValue, ID, Instance, InstanceStatus, Item, Loan } from '../db/schema';
 import { ARCHIVE_STATUSES } from '../db/schema';
-import { archiveInstances, deleteItem, moveInstances, newInstance, newItem, restoreInstance, saveItem, uid } from '../db/ops';
+import { archiveInstances, deleteItem, lendUnits, moveInstances, newInstance, newItem, restoreInstance, saveItem, uid } from '../db/ops';
 import { activeUnits, hasAnyContent, isEmptyValue, itemTitle, quantityOf, unitValue, type FieldLike } from '../lib/model';
 import { dateTime, money } from '../lib/format';
 
@@ -21,6 +24,7 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
   const [picker, setPicker] = useState<{ unitIds: ID[] | 'all'; current: ID | null } | null>(null);
   const [archiving, setArchiving] = useState<ID[] | null>(null);
   const [menu, setMenu] = useState(false);
+  const [lending, setLending] = useState<{ unitIds: ID[] | 'all'; loan: Loan | null } | null>(null);
 
   // Keep the view in step with the database while not editing (undo, sync, moves).
   useEffect(() => {
@@ -113,9 +117,9 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
       toast('Fill in at least one field (or add a photo) to save.', { tone: 'error' });
       return;
     }
-    const saved = await saveItem(draft, isNew);
+    const saved = await saveItem(draft.inbox ? { ...draft, inbox: false } : draft, isNew);
     setEditing(false);
-    done(isNew ? `Added “${itemTitle(saved)}”` : 'Saved');
+    done(isNew ? `Added “${itemTitle(saved)}”` : draft.inbox ? 'Saved and cleared from Inbox' : 'Saved');
     if (isNew) {
       // Show the new item in the list of the place it was saved to.
       const loc = activeUnits(saved)[0]?.containerId ?? null;
@@ -195,7 +199,9 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
               🗃️ Archive · from {archivedUnits[0].archivedFromPath || 'unknown'}
             </a>
           ) : sameLoc ? (
-            <Breadcrumbs containerId={units[0]?.containerId ?? null} />
+            <span className="banner-crumbs">
+              <Breadcrumbs containerId={units[0]?.containerId ?? null} />
+            </span>
           ) : (
             <span className="muted small">{units.length} locations</span>
           )}
@@ -223,6 +229,9 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
                   </button>
                   {menu && (
                     <div className="menu" onClick={() => setMenu(false)}>
+                      <button onClick={() => setLending({ unitIds: 'all', loan: units.find((u) => u.loan)?.loan ?? null })} disabled={!units.length}>
+                        <span aria-hidden>🤝</span> {units.some((u) => u.loan) ? 'Loan details' : units.length > 1 ? 'Lend out all units…' : 'Lend out…'}
+                      </button>
                       <button onClick={() => setArchiving(units.map((u) => u.id))} disabled={!units.length}>
                         <Icon name="archive" size={16} /> Archive (sold, lost…)
                       </button>
@@ -241,7 +250,15 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
         </div>
 
         <div className="banner-main">
-          <div className="banner-photo">{coverThumb ? <img src={coverThumb} alt="" /> : <Icon name="grid" size={34} />}</div>
+          {coverThumb ? (
+            <div className="banner-photo">
+              <img src={coverThumb} alt="" />
+            </div>
+          ) : (
+            <div className="banner-photo emoji" style={{ background: `hsl(${categoryLook(item.values.category).hue} 85% var(--thumb-l, 92%))` }}>
+              {categoryLook(item.values.category).emoji}
+            </div>
+          )}
           <div className="banner-text">
             {editing ? (
               <input
@@ -261,7 +278,7 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
               {editing ? (
                 <label className="qty-edit">
                   Quantity
-                  <input type="number" min={1} max={500} value={qty} onChange={(e) => setQuantity(Number(e.target.value))} />
+                  <NumberInput value={qty} commitOnBlur onChange={(n) => setQuantity(n ?? 1)} />
                 </label>
               ) : (
                 <span className="fact">
@@ -271,6 +288,18 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
               <span className="fact">
                 Value <b>{anyValued ? money(total) : '—'}</b>
               </span>
+              {!editing &&
+                (() => {
+                  const out = units.filter((u) => u.loan);
+                  if (!out.length) return null;
+                  const states = out.map((u) => loanState(u.loan!));
+                  const worst = states.includes('overdue') ? 'overdue' : states.includes('due-soon') ? 'due-soon' : 'out';
+                  return (
+                    <span className={`loan-pill ${worst}`}>
+                      🤝 {out.length === units.length ? 'On loan' : `${out.length} on loan`}
+                    </span>
+                  );
+                })()}
               {!isNew && !editing && <span className="fact muted small">Edited {dateTime(item.updatedAt)}</span>}
             </div>
             {editing && qty > 1 && (
@@ -287,6 +316,25 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
           </div>
         </div>
       </section>
+
+      {!editing && item.inbox && (
+        <div className="inbox-strip">
+          <span aria-hidden>📥</span>
+          <span className="grow">In your Inbox, waiting for details.</span>
+          <button className="btn small primary" onClick={() => setEditing(true)}>
+            <Icon name="pencil" size={14} /> Fill in details
+          </button>
+          <button
+            className="btn small"
+            onClick={async () => {
+              await saveItem({ ...item, inbox: false }, false);
+              done('Cleared from Inbox');
+            }}
+          >
+            Done
+          </button>
+        </div>
+      )}
 
       {/* ------------------------------------------------ master details */}
       <section className="card">
@@ -322,6 +370,11 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
                 {inv.iconOf(inv.containers.get(u.containerId ?? ''))} {inv.pathString(u.containerId)}
                 <Icon name="pencil" size={12} />
               </button>
+              {!editing && units.length > 1 && !u.loan && (
+                <button className="icon-btn" title="Lend out this unit" aria-label="Lend out this unit" onClick={() => setLending({ unitIds: [u.id], loan: null })}>
+                  <span aria-hidden>🤝</span>
+                </button>
+              )}
               {!editing && units.length > 1 && (
                 <button className="icon-btn" title="Archive this unit" aria-label="Archive this unit" onClick={() => setArchiving([u.id])}>
                   <Icon name="archive" size={16} />
@@ -329,6 +382,22 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
               )}
             </div>
           </div>
+          {!editing && u.loan && (
+            <LoanStrip
+              loan={u.loan}
+              onEdit={() => setLending({ unitIds: [u.id], loan: u.loan ?? null })}
+              onReturn={async () => {
+                await lendUnits(item.id, [u.id], null);
+                done(`${itemTitle(item)} marked returned`);
+              }}
+            />
+          )}
+          {!editing &&
+            !u.loan &&
+            (() => {
+              const cl = containerLoan(inv, u.containerId);
+              return cl ? <LoanStrip loan={cl.loan} via={cl.by.name} /> : null;
+            })()}
           <FieldGrid
             fields={fieldsFor.instance}
             extraKeys={editing ? [] : Object.keys(u.values)}
@@ -396,6 +465,22 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
             <Icon name="check" size={16} /> Save item
           </button>
         </div>
+      )}
+
+      {lending && (
+        <LoanDialog
+          title={itemTitle(item)}
+          loan={lending.loan}
+          onClose={() => setLending(null)}
+          onSave={async (loan) => {
+            await lendUnits(item.id, lending.unitIds, loan);
+            done(`Lent to ${loan.to}`);
+          }}
+          onReturn={async () => {
+            await lendUnits(item.id, lending.unitIds, null);
+            done('Marked returned');
+          }}
+        />
       )}
 
       {picker && (

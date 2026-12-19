@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { LocationPicker } from '../components/LocationPicker';
 import { toast, useInventory, useLocalState, useRoute } from '../state';
-import { buildColumns, buildRows, downloadBlob, toCSV, toXLSX, totalsFor, type ExportColumn } from '../lib/export';
+import { buildColumns, buildRows, downloadBlob, toCSV, toXLSX, totalsFor, unitInScope, type ExportColumn } from '../lib/export';
+import { ClaimDialog } from '../components/ClaimDialog';
+import { claimEntries } from '../lib/claimPdf';
 import { money } from '../lib/format';
 import type { ID } from '../db/schema';
 
@@ -17,6 +19,7 @@ export function ExportPage() {
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [claim, setClaim] = useState(false);
 
   useEffect(() => setContainerId(route.query.get('c')), [route]);
 
@@ -60,9 +63,12 @@ export function ExportPage() {
     <div className="page export-page">
       <div className="page-head">
         <h1>
-          <Icon name="export" size={22} /> Export spreadsheet
+          <Icon name="export" size={22} /> Export
         </h1>
         <div className="row gap">
+          <button className="btn accent" onClick={() => (picked.length ? setClaim(true) : toast('Choose at least one row.', { tone: 'error' }))}>
+            <Icon name="file" size={16} /> Insurance PDF
+          </button>
           <button className="btn" onClick={() => void exportAs('csv')} disabled={busy}>
             CSV
           </button>
@@ -195,6 +201,18 @@ export function ExportPage() {
           </table>
         </div>
       </section>
+
+      {claim && (
+        <ClaimDialog
+          entries={claimEntries(
+            inv,
+            picked.map((r) => r.id),
+            (it) => it.instances.filter(unitInScope(inv, opts)),
+          )}
+          fileBase={fileBase}
+          onClose={() => setClaim(false)}
+        />
+      )}
 
       {picking && (
         <LocationPicker

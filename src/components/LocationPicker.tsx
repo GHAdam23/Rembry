@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Modal } from './common';
+import { BoxIcon, Modal } from './common';
 import { Icon } from './Icon';
 import { useInventory } from '../state';
 import type { Container, ID } from '../db/schema';
@@ -113,7 +113,7 @@ export function LocationPicker({
                 onClick={() => pick(c.id)}
                 title={path}
               >
-                <span className="tree-icon">{inv.iconOf(c)}</span>
+                <span className="tree-icon"><BoxIcon c={c} /></span>
                 <span className="picker-name">{q ? path : c.name}</span>
                 {current === c.id && <Icon name="check" size={16} />}
               </button>

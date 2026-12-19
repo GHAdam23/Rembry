@@ -71,20 +71,57 @@ export async function startSync() {
     if (document.visibilityState === 'visible' && isSyncEnabled()) void syncNow();
   }, 60_000);
   if (isSyncEnabled()) schedule(200);
+  setupQuietReconnect();
+}
+
+/** Refresh the Google token on the next tap/keypress when it's about to expire (see drive.ts). */
+function setupQuietReconnect() {
+  const ready = () =>
+    void drive
+      .prepareQuietRefresh(() => {
+        setStatus({ state: 'idle', message: undefined });
+        void syncNow();
+      })
+      .catch(() => {});
+  if (isSyncEnabled()) ready();
+  const onGesture = (e: Event) => {
+    if (!isSyncEnabled() || !navigator.onLine) return;
+    // Buttons that open Google's sign-in themselves.
+    if ((e.target as Element | null)?.closest?.('.sync, [data-drive-connect]')) return;
+    drive.quietRefreshIfNeeded();
+  };
+  // Capture phase, so it runs before the app handles the tap.
+  window.addEventListener('pointerdown', onGesture, true);
+  window.addEventListener('keydown', onGesture, true);
+  window.addEventListener('rembry-drive-connected', ready);
 }
 
 /** Connect from a user gesture: sign in, then sync. */
 export async function connectDrive() {
   await drive.signIn();
   localStorage.setItem(ENABLED_KEY, '1');
+  window.dispatchEvent(new Event('rembry-drive-connected'));
+  await drive.rememberAccount();
   await syncNow();
 }
 
 export async function disconnectDrive() {
   localStorage.removeItem(ENABLED_KEY);
   drive.clearToken();
+  drive.forgetAccount();
   await setMeta('drive', null);
   setStatus({ state: 'local', message: undefined });
+}
+
+/** Where the data lives on Drive, for Settings. */
+export async function driveLocation(): Promise<{ folderUrl: string; fileUrl: string | null; email: string | null } | null> {
+  const meta = await getMeta<DriveMeta | null>('drive', null);
+  if (!meta) return null;
+  return {
+    folderUrl: `https://drive.google.com/drive/folders/${meta.folderId}`,
+    fileUrl: meta.dataFileId ? drive.driveViewUrl(meta.dataFileId) : null,
+    email: drive.driveEmail(),
+  };
 }
 
 export function syncNow(): Promise<void> {
@@ -187,6 +224,7 @@ async function runOnce() {
     const stillDirty = changeCounter !== startCounter;
     if (!stillDirty) await setMeta('dirty', false);
     setStatus({ state: 'idle', lastSync: now, dirty: stillDirty });
+    if (!drive.driveEmail()) void drive.rememberAccount();
     if (stillDirty) schedule(1000);
   } catch (e) {
     if (e instanceof drive.AuthRequiredError) {

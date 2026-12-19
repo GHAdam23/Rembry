@@ -4,6 +4,13 @@ import { go, links, toast, useTick } from '../state';
 import { relTime } from '../lib/format';
 import { Icon } from './Icon';
 
+/** "1:43 PM" today, "Dec 3, 1:43 PM" otherwise. */
+function shortTime(t: number) {
+  const d = new Date(t);
+  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
+}
+
 /** Always-visible indicator of whether changes are safely stored. */
 export function SyncIndicator({ compact }: { compact?: boolean }) {
   const s = useSyncExternalStore(subscribeStatus, getStatus);
@@ -32,7 +39,7 @@ export function SyncIndicator({ compact }: { compact?: boolean }) {
         label = 'Saving…';
         detail = 'Changes are saved on this device and queued for Google Drive.';
       } else {
-        label = 'Synced';
+        label = s.lastSync ? `Synced ${shortTime(s.lastSync)}` : 'Synced';
         detail = `All changes are saved to Google Drive · last synced ${relTime(s.lastSync)}`;
       }
       break;

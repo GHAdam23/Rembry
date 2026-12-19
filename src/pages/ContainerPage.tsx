@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
-import { Breadcrumbs, Empty, FieldInput, FieldView, Modal, Stat } from '../components/common';
+import { BoxIcon, Breadcrumbs, Empty, FieldInput, FieldView, Modal, Stat } from '../components/common';
 import { Attachments } from '../components/Attachments';
 import { LocationPicker } from '../components/LocationPicker';
+import { LoanDialog, LoanStrip } from '../components/LoanDialog';
+import { containerLoan } from '../lib/loans';
 import { done, go, links, toast, useInventory } from '../state';
 import type { Container, FieldType, ID, ItemFieldRule, LocalFieldDef } from '../db/schema';
-import { deleteContainer, emptyRule, moveContainer, newContainer, saveContainer, uid } from '../db/ops';
+import { deleteContainer, emptyRule, lendContainer, moveContainer, newContainer, saveContainer, uid } from '../db/ops';
 import { isEmptyValue } from '../lib/model';
 import { money } from '../lib/format';
 
@@ -22,7 +24,7 @@ function Breakdown({ c }: { c: Container }) {
   const here = inv.totals(c.id, false);
   if (!kids.length) return null;
   const rows = [
-    ...kids.map((k) => ({ key: k.id, icon: inv.iconOf(k), name: k.name, href: links.container(k.id), t: inv.totals(k.id, true) })),
+    ...kids.map((k) => ({ key: k.id, icon: <BoxIcon c={k} />, name: k.name, href: links.container(k.id), t: inv.totals(k.id, true) })),
     ...(here.items ? [{ key: 'here', icon: '·', name: `Directly in ${c.name}`, href: null, t: here }] : []),
   ];
   const max = Math.max(1, ...rows.map((r) => r.t.value));
@@ -76,6 +78,7 @@ function ContainerView({ id }: { id: ID }) {
   const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [lending, setLending] = useState(false);
   useEffect(() => setMenu(false), [id]);
   if (!c) {
     return (
@@ -94,7 +97,9 @@ function ContainerView({ id }: { id: ID }) {
     <div className="page container-page">
       <section className="banner">
         <div className="banner-top">
-          <Breadcrumbs containerId={c.parentId} emptyLabel="All locations" />
+          <span className="banner-crumbs">
+            <Breadcrumbs containerId={c.parentId} emptyLabel="All locations" />
+          </span>
           <div className="banner-actions">
             <button className="btn" onClick={() => setMoving(true)}>
               <Icon name="move" size={16} /> Move
@@ -114,6 +119,9 @@ function ContainerView({ id }: { id: ID }) {
                   <button onClick={() => go(links.newContainer(c.id))}>
                     <Icon name="folder" size={16} /> New container inside
                   </button>
+                  <button onClick={() => setLending(true)}>
+                    <span aria-hidden>🤝</span> {c.loan ? 'Loan details' : 'Lend out (with contents)…'}
+                  </button>
                   <button onClick={() => go(links.export(c.id))}>
                     <Icon name="export" size={16} /> Export spreadsheet
                   </button>
@@ -126,14 +134,51 @@ function ContainerView({ id }: { id: ID }) {
           </div>
         </div>
         <div className="banner-main">
-          <div className="banner-photo emoji">{inv.iconOf(c)}</div>
+          {inv.containerThumb(c) ? (
+            <div className="banner-photo">
+              <img src={inv.containerThumb(c)} alt="" />
+            </div>
+          ) : (
+            <div className="banner-photo emoji">{inv.iconOf(c)}</div>
+          )}
           <div className="banner-text">
             <h1>{c.name}</h1>
             <div className="subtitle">{type?.name ?? 'Container'}</div>
           </div>
         </div>
+        {c.loan ? (
+          <LoanStrip
+            loan={c.loan}
+            onEdit={() => setLending(true)}
+            onReturn={async () => {
+              await lendContainer(c.id, null);
+              done(`${c.name} marked returned`);
+            }}
+          />
+        ) : (
+          (() => {
+            const cl = containerLoan(inv, c.parentId);
+            return cl ? <LoanStrip loan={cl.loan} via={cl.by.name} /> : null;
+          })()
+        )}
         <Totals id={c.id} />
       </section>
+
+      {lending && (
+        <LoanDialog
+          title={c.name}
+          loan={c.loan}
+          onClose={() => setLending(false)}
+          onSave={async (loan) => {
+            await lendContainer(c.id, loan);
+            done(`${c.name} lent to ${loan.to}`);
+          }}
+          onReturn={async () => {
+            await lendContainer(c.id, null);
+            done(`${c.name} marked returned`);
+          }}
+        />
+      )}
 
       {(fields.length > 0 || c.notes || c.attachments.length > 0) && (
         <section className="card">
@@ -264,7 +309,9 @@ export function ContainerEditor({ existing, parentId = null }: { existing?: Cont
     <div className="page is-editing" onKeyDown={(e) => (e.ctrlKey || e.metaKey) && e.key === 's' && (e.preventDefault(), void save())}>
       <section className="banner">
         <div className="banner-top">
-          <Breadcrumbs containerId={c.parentId} emptyLabel="All locations" />
+          <span className="banner-crumbs">
+            <Breadcrumbs containerId={c.parentId} emptyLabel="All locations" />
+          </span>
           <div className="banner-actions">
             <button className="btn" onClick={leave}>
               Cancel

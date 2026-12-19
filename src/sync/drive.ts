@@ -98,9 +98,88 @@ export async function signIn(): Promise<void> {
       },
       error_callback: (err: any) => reject(new Error(err?.message || err?.type || 'Sign-in cancelled')),
     });
-    client.requestAccessToken({ prompt: localStorage.getItem('rembry.driveConsented') ? '' : 'consent' });
+    const hint = driveEmail();
+    client.requestAccessToken({ prompt: localStorage.getItem('rembry.driveConsented') ? '' : 'consent', ...(hint ? { login_hint: hint, hint } : {}) });
   });
   localStorage.setItem('rembry.driveConsented', '1');
+}
+
+// ------------------------------------------------------------------ quiet reconnect
+//
+// Google only hands a browser app 1-hour tokens. After the first consent, asking
+// again with prompt '' and the account's email as a hint returns a fresh token
+// without any questions; Google needs a user gesture for that, so we do it on the
+// next tap or key press once the token is close to running out.
+
+const EMAIL_KEY = 'rembry.driveEmail';
+let quietClient: any = null;
+let quietBusy = false;
+let lastQuiet = 0;
+
+export function driveEmail(): string | null {
+  return localStorage.getItem(EMAIL_KEY);
+}
+
+/** Milliseconds until the stored token expires (negative when expired, -Infinity when none). */
+export function tokenExpiresIn(): number {
+  try {
+    const t = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null') as StoredToken | null;
+    return t ? t.expiresAt - Date.now() : -Infinity;
+  } catch {
+    return -Infinity;
+  }
+}
+
+/**
+ * Loads Google's script and readies a token client so a later tap can refresh
+ * the token right away (a popup has to open synchronously inside the gesture).
+ */
+export async function prepareQuietRefresh(onToken: () => void): Promise<void> {
+  const clientId = getClientId();
+  if (!clientId || !localStorage.getItem('rembry.driveConsented')) return;
+  await loadGis();
+  quietClient = window.google.accounts.oauth2.initTokenClient({
+    client_id: clientId,
+    scope: SCOPE,
+    callback: (resp: any) => {
+      quietBusy = false;
+      if (resp.error || !resp.access_token) return;
+      localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: resp.access_token, expiresAt: Date.now() + Number(resp.expires_in) * 1000 }));
+      onToken();
+    },
+    error_callback: () => {
+      quietBusy = false;
+    },
+  });
+}
+
+/** Call from a user gesture. Refreshes the token without questions when it's within 5 minutes of expiring. */
+export function quietRefreshIfNeeded(force = false): boolean {
+  if (!quietClient || quietBusy) return false;
+  if (!force && tokenExpiresIn() > 5 * 60_000) return false;
+  if (!force && Date.now() - lastQuiet < 3 * 60_000) return false;
+  quietBusy = true;
+  lastQuiet = Date.now();
+  const hint = driveEmail();
+  quietClient.requestAccessToken({ prompt: '', ...(hint ? { login_hint: hint, hint } : {}) });
+  // GIS doesn't always report a closed popup; don't stay "busy" forever.
+  setTimeout(() => (quietBusy = false), 60_000);
+  return true;
+}
+
+/** Remembers which Google account is connected (for the quiet refresh hint and Settings). */
+export async function rememberAccount(): Promise<void> {
+  try {
+    const r = await call(`${API}/about?fields=user(emailAddress,displayName)`);
+    const j = await r.json();
+    if (j.user?.emailAddress) localStorage.setItem(EMAIL_KEY, j.user.emailAddress);
+  } catch {
+    /* not essential */
+  }
+}
+
+export function forgetAccount() {
+  localStorage.removeItem(EMAIL_KEY);
 }
 
 async function call(url: string, init: RequestInit = {}): Promise<Response> {

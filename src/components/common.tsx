@@ -1,7 +1,9 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { categoryLook } from '../lib/theme';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
+import { ScanButton } from './Scanner';
 import { dismissToast, links, useInventory, useToasts } from '../state';
-import type { FieldValue, ID } from '../db/schema';
+import type { Container, FieldValue, ID } from '../db/schema';
 import type { FieldLike } from '../lib/model';
 import { displayValue } from '../lib/format';
 
@@ -19,13 +21,18 @@ export function Modal({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close.current();
     window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => {
+    // Focus the first control once, when the dialog opens.
     const first = ref.current?.querySelector<HTMLElement>('input, select, textarea, button:not(.modal-x)');
     first?.focus();
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
@@ -94,6 +101,84 @@ export function Breadcrumbs({ containerId, linkLast = true, emptyLabel = 'Unassi
   );
 }
 
+const parseNum = (t: string): number | null | undefined => {
+  const clean = t.replace(/[\s,$€£¥]/g, '');
+  if (clean === '') return null;
+  const n = Number(clean);
+  return Number.isFinite(n) ? n : undefined; // undefined = not a number (yet)
+};
+
+/**
+ * A number box that behaves like a text box: it keeps exactly what you type,
+ * selects its contents on focus so typing replaces them, and accepts "1,299.99".
+ * With `commitOnBlur`, the value is only reported on blur / Enter.
+ */
+export function NumberInput({
+  id,
+  value,
+  onChange,
+  commitOnBlur,
+  className,
+  placeholder,
+}: {
+  id?: string;
+  value: number | null;
+  onChange: (v: number | null) => void;
+  commitOnBlur?: boolean;
+  className?: string;
+  placeholder?: string;
+}) {
+  const shown = value === null || Number.isNaN(value) ? '' : String(value);
+  const [text, setText] = useState(shown);
+  const [focused, setFocused] = useState(false);
+  // Follow outside changes (undo, sync) while not being edited.
+  useEffect(() => {
+    if (!focused) setText(shown);
+  }, [shown, focused]);
+  const commit = () => {
+    const n = parseNum(text);
+    if (n !== undefined && n !== value) onChange(n);
+    else setText(shown);
+  };
+  return (
+    <input
+      id={id}
+      className={className}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      placeholder={placeholder}
+      value={focused ? text : shown}
+      onFocus={(e) => {
+        setFocused(true);
+        setText(shown);
+        const el = e.currentTarget;
+        requestAnimationFrame(() => el.select());
+      }}
+      onBlur={() => {
+        setFocused(false);
+        if (commitOnBlur) commit();
+      }}
+      onKeyDown={(e) => {
+        if (commitOnBlur && e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+        }
+      }}
+      onChange={(e) => {
+        setText(e.target.value);
+        if (!commitOnBlur) {
+          const n = parseNum(e.target.value);
+          if (n !== undefined) onChange(n);
+        }
+      }}
+    />
+  );
+}
+
+/** Fields where "N/A" (not available / not applicable) is a valid answer. */
+const NA_FIELDS = new Set(['serialNumber', 'assetNumber']);
+
 export function FieldInput({
   field,
   value,
@@ -110,19 +195,11 @@ export function FieldInput({
     case 'longtext':
       return <textarea id={id} rows={3} value={String(v)} placeholder={field.placeholder} onChange={(e) => onChange(e.target.value)} />;
     case 'number':
-      return <input id={id} type="number" inputMode="decimal" value={v === '' ? '' : Number(v)} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))} />;
+      return <NumberInput id={id} value={v === '' ? null : Number(v)} onChange={onChange} />;
     case 'currency':
       return (
         <div className="money-input">
-          <input
-            id={id}
-            type="number"
-            inputMode="decimal"
-            step="0.01"
-            min="0"
-            value={v === '' ? '' : Number(v)}
-            onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
-          />
+          <NumberInput id={id} value={v === '' ? null : Number(v)} onChange={onChange} />
         </div>
       );
     case 'date':
@@ -147,8 +224,29 @@ export function FieldInput({
           </datalist>
         </>
       );
-    default:
-      return <input id={id} type="text" value={String(v)} placeholder={field.placeholder} onChange={(e) => onChange(e.target.value)} />;
+    default: {
+      const box = <input id={id} type="text" value={String(v)} placeholder={field.placeholder} onChange={(e) => onChange(e.target.value)} />;
+      if (field.key === 'upc')
+        return (
+          <div className="input-with">
+            {box}
+            <ScanButton mode="barcode" onResult={(code) => onChange(code)} />
+          </div>
+        );
+      if (NA_FIELDS.has(field.key)) {
+        const na = String(v).toUpperCase() === 'N/A';
+        return (
+          <div className="input-with">
+            {na ? <input id={id} type="text" value="Not available / not applicable" disabled /> : box}
+            {field.key === 'serialNumber' && !na && <ScanButton mode="text" onResult={(code) => onChange(code)} />}
+            <label className="check small na-check" title="Not available or not applicable">
+              <input type="checkbox" checked={na} onChange={(e) => onChange(e.target.checked ? 'N/A' : '')} /> N/A
+            </label>
+          </div>
+        );
+      }
+      return box;
+    }
   }
 }
 
@@ -187,7 +285,45 @@ export function Stat({ label, value, sub }: { label: string; value: ReactNode; s
   );
 }
 
-export function Thumb({ src, icon = 'grid', size = 44 }: { src?: string; icon?: string; size?: number }) {
+/** A container's icon: its own photo when it has one, else its type's emoji. */
+export function BoxIcon({ c, className }: { c: Container | undefined; className?: string }) {
+  const inv = useInventory();
+  const thumb = inv.containerThumb(c);
+  return thumb ? <img className={`box-photo ${className ?? ''}`} src={thumb} alt="" /> : <>{inv.iconOf(c)}</>;
+}
+
+export function Thumb({
+  src,
+  icon = 'grid',
+  size = 44,
+  category,
+  emoji,
+}: {
+  src?: string;
+  icon?: string;
+  size?: number;
+  /** Item category: picks a colourful emoji placeholder when there is no photo. */
+  category?: unknown;
+  /** Explicit emoji placeholder (e.g. a container icon). */
+  emoji?: string;
+}) {
+  if (!src && (category !== undefined || emoji)) {
+    const look = categoryLook(category);
+    const hue = emoji ? 28 : look.hue;
+    return (
+      <div
+        className="thumb cat"
+        style={{
+          width: size,
+          height: size,
+          fontSize: size * 0.48,
+          background: `hsl(${hue} 85% var(--thumb-l, 92%))`,
+        }}
+      >
+        <span className="thumb-emoji">{emoji ?? look.emoji}</span>
+      </div>
+    );
+  }
   return (
     <div className="thumb" style={{ width: size, height: size }}>
       {src ? <img src={src} alt="" loading="lazy" /> : <Icon name={icon} size={size * 0.42} />}

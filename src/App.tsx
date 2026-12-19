@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { NavPane } from './components/Sidebar';
 import { ListPane } from './components/ListPane';
-import { Empty, Stat, Toasts } from './components/common';
+import { Breadcrumbs, Empty, Stat, Toasts } from './components/common';
 import { Icon } from './components/Icon';
 import { SyncIndicator } from './components/SyncIndicator';
 import { Dashboard } from './pages/Dashboard';
@@ -9,8 +9,10 @@ import { ContainerEditor, ContainerPage } from './pages/ContainerPage';
 import { ItemPage } from './pages/ItemPage';
 import { ExportPage } from './pages/ExportPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { BulkAddPage } from './pages/BulkAddPage';
 import { doRedo, doUndo, go, links, useInventory, useMediaQuery, useView, type View } from './state';
 import { activeUnits } from './lib/model';
+import { allLoans, loanState, notifyDueLoans } from './lib/loans';
 import { money } from './lib/format';
 
 type ListView = Extract<View, { page: 'list' }>;
@@ -27,6 +29,31 @@ function ListSummary({ view }: { view: ListView }) {
       </div>
     );
   }
+  if (view.list.kind === 'loans') {
+    const loans = allLoans(inv);
+    const overdue = loans.filter((e) => loanState(e.loan) === 'overdue').length;
+    return (
+      <div className="page">
+        <Empty icon="grid" title="🤝 On loan">
+          <p className="muted">
+            {loans.length
+              ? `${loans.length} thing${loans.length === 1 ? '' : 's'} lent out${overdue ? `, ${overdue} overdue` : ''}. Select one to see it or mark it returned.`
+              : 'Nothing is lent out right now.'}
+          </p>
+          <p className="muted small">To lend something, open it and choose 🤝 Lend out from its ⋯ menu. Rembry reminds you when it's due back.</p>
+        </Empty>
+      </div>
+    );
+  }
+  if (view.list.kind === 'inbox') {
+    return (
+      <div className="page">
+        <Empty icon="grid" title="📥 Inbox">
+          <p className="muted">Things you quick-added. Open one to fill in its details. It leaves the Inbox when you save it.</p>
+        </Empty>
+      </div>
+    );
+  }
   const t = view.list.kind === 'unassigned' ? inv.totals(null, false) : inv.grandTotals();
   return (
     <div className="page">
@@ -36,6 +63,49 @@ function ListSummary({ view }: { view: ListView }) {
       <div className="stats">
         <Stat label="Total value" value={money(t.value)} sub={t.unvalued ? `${t.unvalued} unit(s) without a value` : undefined} />
         <Stat label="Items" value={t.items} sub={t.units !== t.items ? `${t.units} units` : undefined} />
+      </div>
+    </div>
+  );
+}
+
+/** Navigation bar above the record: a big Back button plus the record's location trail. */
+function DetailBar({ view }: { view: ListView }) {
+  const inv = useInventory();
+  const { list, detail } = view;
+  const cid = list.kind === 'container' ? list.id : null;
+  const listLabel = (l: typeof list) =>
+    l.kind === 'container' ? (inv.containers.get(l.id)?.name ?? 'Back') : l.kind === 'all' ? 'All items' : l.kind === 'unassigned' ? 'Unassigned' : l.kind === 'loans' ? 'On loan' : l.kind === 'inbox' ? 'Inbox' : 'Archive';
+
+  let back: { href: string; label: string } | null = null;
+  let trail: string | null | undefined; // container whose path is shown
+  let current: string | undefined;
+  if (detail) {
+    back = { href: view.base, label: listLabel(list) };
+    if (detail.kind === 'item') {
+      const it = inv.items.find((x) => x.id === detail.id);
+      const units = it ? activeUnits(it) : [];
+      trail = units.length ? units[0].containerId : cid;
+    } else {
+      trail = cid;
+      current = detail.kind === 'new' ? 'New item' : detail.kind === 'add' ? 'New container' : detail.kind === 'edit' ? 'Edit' : undefined;
+    }
+  } else if (cid) {
+    const c = inv.containers.get(cid);
+    if (!c) return null;
+    const parent = c.parentId ? inv.containers.get(c.parentId) : undefined;
+    back = parent ? { href: links.container(parent.id), label: parent.name } : { href: links.browse(), label: 'All locations' };
+    trail = c.parentId;
+  } else return null;
+
+  return (
+    <div className="detail-bar">
+      <button className="back-btn" onClick={() => go(back!.href)} title="Back">
+        <Icon name="chevronLeft" size={20} />
+        <span>{back.label}</span>
+      </button>
+      <div className="detail-bar-trail">
+        {trail !== undefined && <Breadcrumbs containerId={trail} emptyLabel={detail ? 'Unassigned' : 'All locations'} />}
+        {current && <span className="muted small"> · {current}</span>}
       </div>
     </div>
   );
@@ -80,6 +150,8 @@ function FullPage({ view }: { view: View }) {
       return <ExportPage />;
     case 'settings':
       return <SettingsPage />;
+    case 'bulk':
+      return <BulkAddPage />;
     default:
       return <Dashboard />;
   }
@@ -89,21 +161,34 @@ function MobileTop({ view }: { view: View }) {
   const inv = useInventory();
   // "Up" walks the hierarchy: details -> list -> parent container -> locations.
   let up = links.browse();
+  let label = 'Locations';
+  const listName = (l: ListView['list']) =>
+    l.kind === 'container' ? (inv.containers.get(l.id)?.name ?? 'Back') : ({ all: 'All items', unassigned: 'Unassigned', archive: 'Archive', loans: 'On loan', inbox: 'Inbox' } as const)[l.kind];
   if (view.page === 'list') {
-    if (view.detail) up = view.base;
-    else if (view.list.kind === 'container') {
+    if (view.detail) {
+      up = view.base;
+      label = listName(view.list);
+    } else if (view.list.kind === 'container') {
       const c = inv.containers.get(view.list.id);
-      up = c?.parentId ? links.container(c.parentId) : links.browse();
+      const parent = c?.parentId ? inv.containers.get(c.parentId) : undefined;
+      if (parent) {
+        up = links.container(parent.id);
+        label = parent.name;
+      }
     }
-  }
+  } else if (view.page === 'dashboard') label = '';
   return (
     <header className="mobile-top">
-      <button className="icon-btn" onClick={() => go(up)} aria-label="Back">
-        <Icon name="chevronLeft" />
-      </button>
-      <a href="#/" className="brand small">
-        <img src="icon.svg" alt="" width={22} height={22} /> Rembry
-      </a>
+      {label ? (
+        <button className="back-btn mobile" onClick={() => go(up)} aria-label={`Back to ${label}`}>
+          <Icon name="chevronLeft" size={20} />
+          <span>{label}</span>
+        </button>
+      ) : (
+        <a href="#/" className="brand small">
+          <img src="icon.svg" alt="" width={22} height={22} /> Rembry
+        </a>
+      )}
       <span className="grow" />
       <button className="icon-btn" onClick={() => void doUndo()} aria-label="Undo">
         <Icon name="undo" />
@@ -138,6 +223,15 @@ function MobileNav({ view }: { view: View }) {
 export function App() {
   const mobile = useMediaQuery('(max-width: 820px)');
   const view = useView();
+  const inv = useInventory();
+
+  // Loan reminders: a notification (at most daily per loan) while Rembry is open.
+  useEffect(() => {
+    const check = () => notifyDueLoans(inv);
+    check();
+    const t = setInterval(check, 60 * 60 * 1000);
+    return () => clearInterval(t);
+  }, [inv]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -193,6 +287,7 @@ export function App() {
         <>
           <ListPane view={view} />
           <main className="content detail-pane">
+            <DetailBar view={view} />
             <DetailPane view={view} />
           </main>
         </>

@@ -1,7 +1,7 @@
 import { useMemo, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { Icon } from './Icon';
 import { SyncIndicator } from './SyncIndicator';
-import { Thumb } from './common';
+import { BoxIcon, Thumb } from './common';
 import { doRedo, doUndo, done, go, links, toast, useHistoryState, useInventory, useLocalState, useView } from '../state';
 import { categoriesInUse, defaultSearch, isFiltering, itemValue, runSearch, type SearchState } from '../lib/search';
 import { db } from '../db/db';
@@ -9,6 +9,8 @@ import { itemTitle, quantityOf } from '../lib/model';
 import { money, relTime } from '../lib/format';
 import { moveContainer, moveInstances } from '../db/ops';
 import type { Container, ID } from '../db/schema';
+import { allLoans, loanState } from '../lib/loans';
+import { QuickAddModal } from './QuickAdd';
 
 // ------------------------------------------------------------------ shared search state
 
@@ -106,7 +108,7 @@ function TreeNode({ c, depth, activeId, open, toggle }: { c: Container; depth: n
           <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={14} />
         </button>
         <a className="tree-link" href={`#${links.container(c.id)}`}>
-          <span className="tree-icon">{inv.iconOf(c)}</span>
+          <span className="tree-icon"><BoxIcon c={c} /></span>
           <span className="tree-name">{c.name}</span>
           <span className="tree-meta">{t.units > 0 ? t.units : ''}</span>
         </a>
@@ -262,7 +264,7 @@ export function ResultList({ limit }: { limit?: number }) {
           return (
             <li key={it.id}>
               <a className={`result ${activeId === it.id ? 'active' : ''}`} href={`#${links.item(it.id)}`} title={new Date(s.sort === 'added' ? it.createdAt : it.updatedAt).toLocaleString()}>
-                <Thumb src={inv.coverThumb(it)} size={40} />
+                <Thumb src={inv.coverThumb(it)} category={it.values.category ?? ''} size={40} />
                 <span className="result-body">
                   <span className="result-title">
                     {itemTitle(it)}
@@ -286,12 +288,32 @@ export function ResultList({ limit }: { limit?: number }) {
 
 // ------------------------------------------------------------------ left pane
 
-function NavLink({ href, icon, label, count, active }: { href: string; icon: string; label: string; count?: number; active: boolean }) {
+function NavLink({
+  href,
+  icon,
+  label,
+  count,
+  badge,
+  active,
+}: {
+  href: string;
+  icon: string;
+  label: string;
+  count?: number;
+  badge?: { n: number; tone?: 'danger' | 'warn'; title?: string };
+  active: boolean;
+}) {
   return (
     <a href={`#${href}`} className={`nav-link ${active ? 'active' : ''}`}>
       <span className="nav-icon">{icon}</span>
       <span className="tree-name">{label}</span>
-      {count !== undefined && count > 0 && <span className="tree-meta">{count}</span>}
+      {badge && badge.n > 0 ? (
+        <span className={`nav-badge ${badge.tone ?? ''}`} title={badge.title}>
+          {badge.n}
+        </span>
+      ) : (
+        count !== undefined && count > 0 && <span className="tree-meta">{count}</span>
+      )}
     </a>
   );
 }
@@ -305,6 +327,11 @@ export function NavPane() {
   const live = inv.items.filter((i) => i.instances.some((u) => u.status === 'active')).length;
   const archived = inv.items.filter((i) => i.instances.some((u) => u.status !== 'active')).length;
   const unassigned = inv.totals(null, false).items;
+  const inbox = inv.items.filter((i) => i.inbox).length;
+  const loans = allLoans(inv);
+  const late = loans.filter((e) => loanState(e.loan) === 'overdue').length;
+  const soon = loans.filter((e) => loanState(e.loan) === 'due-soon').length;
+  const [quick, setQuick] = useState(false);
   return (
     <aside className="nav-pane">
       <header className="side-head">
@@ -324,11 +351,33 @@ export function NavPane() {
       <div className="side-sync">
         <SyncIndicator />
       </div>
+      <div className="side-add">
+        <button className="btn accent small" onClick={() => setQuick(true)} title="Add an item with just a name">
+          <span aria-hidden>⚡</span> Quick add
+        </button>
+        <button className="btn small" onClick={() => go(links.bulk())} title="Add many items in a grid">
+          <Icon name="grid" size={14} /> Add several
+        </button>
+      </div>
+      {quick && <QuickAddModal onClose={() => setQuick(false)} />}
       <div className="side-scroll">
         <nav className="nav-links">
           <NavLink href={links.home()} icon="📊" label="Dashboard" active={kind === 'dashboard'} />
           <NavLink href={links.all()} icon="🗂️" label="All items" count={live} active={kind === 'all'} />
           {unassigned > 0 && <NavLink href={links.unassigned()} icon="❔" label="Unassigned" count={unassigned} active={kind === 'unassigned'} />}
+          {(inbox > 0 || kind === 'inbox') && (
+            <NavLink href={links.inbox()} icon="📥" label="Inbox" badge={{ n: inbox, tone: 'warn', title: 'Quick-added, waiting for details' }} active={kind === 'inbox'} />
+          )}
+          {(loans.length > 0 || kind === 'loans') && (
+            <NavLink
+              href={links.loans()}
+              icon="🤝"
+              label="On loan"
+              count={loans.length}
+              badge={late || soon ? { n: late || soon, tone: late ? 'danger' : 'warn', title: late ? `${late} overdue` : `${soon} due soon` } : undefined}
+              active={kind === 'loans'}
+            />
+          )}
           <NavLink href={links.archive()} icon="🗃️" label="Archive" count={archived} active={kind === 'archive'} />
         </nav>
         <Tree />

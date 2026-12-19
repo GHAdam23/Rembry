@@ -20,8 +20,14 @@ Rembry keeps track of what you own, what it's worth, and where it lives. It runs
 - **Values.** Each unit is valued at its cost to replace, else its purchase price, else the current retail price. Containers show how many units have no value yet.
 - **Dashboard.** Totals, search (names, brands, serials, notes, places), filters (category, location, status, photos, missing value), and sorting by recently added or recently edited with the date and time.
 - **Spreadsheet export.** Export the whole inventory or any container (optionally including sub-containers and archived items) to **.xlsx** or **CSV**. Turn columns and individual rows on or off, choose one row per unit or one per item, and get a totals row. Google Drive links to photos and receipts can be included, which is handy for insurance claims.
+- **Quick add, Inbox and Add several.** ⚡ Quick add takes just a name (paste a list for one item per line); those items wait in the 📥 Inbox until you fill in their details. **Add several** is a spreadsheet-like grid (name, location, qty, any fields, photos) with location autocomplete. Typed paths that don't exist yet are created. It warns when a row looks like something you already own and offers to add it as another unit instead. You can paste straight from a spreadsheet.
+- **Loans.** Mark any item, unit or whole container as lent out: to whom, since when, due back. The 🤝 *On loan* list sorts by what's due soonest and flags overdue loans. Rembry notifies you while it's open, and each loan can add a reminder to your phone's calendar (.ics with alarms).
+- **Fill in the gaps.** The dashboard asks for one missing detail at a time (a photo, a price, a serial number, where something lives), with ask-later and don't-ask-again.
+- **Camera scanning.** Scan a UPC/EAN barcode into the UPC field. Point the camera at a serial-number label and Rembry reads it (on-device OCR, plus any barcode on the label) and lets you confirm or fix the number. Serial and asset numbers have an **N/A** checkbox.
+- **Insurance claim PDF.** From Export: a cover page with policy, claim and loss details, a schedule of items with price paid and replacement totals, and a section per item with photos, every field and the receipts on file.
+- **Light and dark mode**, following the system or set in Settings › General.
 - **Undo / redo** for the last 30 changes (Ctrl/⌘+Z, Ctrl/⌘+Shift+Z, or the arrows). Changes also show an Undo button in a toast.
-- **Sync indicator** that is always visible: *Saved on device* · *Saving…* · *Synced* · *Offline* · *Reconnect* · *Sync error*.
+- **Sync indicator** that is always visible: *Saved on device* · *Saving…* · *Synced 1:43 PM* · *Offline* · *Reconnect* · *Sync error*. Google's sign-in lasts an hour; Rembry renews it quietly on your next tap. Settings › Sync shows where the data file is in Drive, with links to open it.
 - **Settings.** Rename, hide, reorder and add global fields (text, long text, number, money, date, link, yes/no, choice list), manage container types, currency, photo size, backups and change history.
 
 ## How data is stored

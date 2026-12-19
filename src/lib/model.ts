@@ -257,6 +257,15 @@ export class Inventory {
     return this.typeOf(c)?.icon ?? '📁';
   }
 
+  /** A container's own photo (first photo attachment), shown in place of its type icon. */
+  containerThumb(c: Container | undefined): string | undefined {
+    for (const id of c?.attachments ?? []) {
+      const a = this.attachments.get(id);
+      if (a?.kind === 'photo' && a.thumb) return a.thumb;
+    }
+    return undefined;
+  }
+
   coverThumb(item: Item): string | undefined {
     const ids = [item.coverId, ...item.attachments, ...item.instances.flatMap((u) => u.attachments)];
     for (const id of ids) {

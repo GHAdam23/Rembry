@@ -76,6 +76,8 @@ export interface Container extends BaseRecord {
   /** Optional per-container item field customization; inherited by sub-containers. */
   itemFieldRule?: ItemFieldRule | null;
   order: number;
+  /** Set while this container (and everything in it) is lent out. */
+  loan?: Loan | null;
 }
 
 export type InstanceStatus =
@@ -100,6 +102,14 @@ export const ARCHIVE_STATUSES: { value: InstanceStatus; label: string }[] = [
   { value: 'returned', label: 'Returned' },
 ];
 
+/** Something lent out. Dates are local calendar dates, YYYY-MM-DD. */
+export interface Loan {
+  to: string;
+  since: string;
+  due: string | null;
+  note?: string;
+}
+
 /** One physical unit of an item. Items with quantity N tracked individually have N instances. */
 export interface Instance {
   id: ID;
@@ -114,6 +124,8 @@ export interface Instance {
   /** Path snapshot (e.g. "Home › Garage › Tools Bin") taken when archived, so it stays readable even if containers change. */
   archivedFromPath?: string;
   archiveNote?: string;
+  /** Set while this unit is lent out. */
+  loan?: Loan | null;
 }
 
 export interface Item extends BaseRecord {
@@ -123,6 +135,8 @@ export interface Item extends BaseRecord {
   /** false = quantity is one shared record of identical units (e.g. 40 screws). */
   trackIndividually: boolean;
   coverId?: ID | null;
+  /** Quick-added and still waiting for details. */
+  inbox?: boolean;
 }
 
 export type AttachmentKind = 'photo' | 'document';

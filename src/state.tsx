@@ -48,7 +48,13 @@ export function go(to: string, replace = false) {
 }
 
 /** What the middle pane lists. */
-export type ListCtx = { kind: 'container'; id: string } | { kind: 'all' } | { kind: 'unassigned' } | { kind: 'archive' };
+export type ListCtx =
+  | { kind: 'container'; id: string }
+  | { kind: 'all' }
+  | { kind: 'unassigned' }
+  | { kind: 'archive' }
+  | { kind: 'loans' }
+  | { kind: 'inbox' };
 /** What the right pane shows. */
 export type Detail =
   | { kind: 'item'; id: string }
@@ -59,7 +65,7 @@ export type Detail =
   | null;
 
 export type View =
-  | { page: 'dashboard' | 'export' | 'settings' | 'browse' }
+  | { page: 'dashboard' | 'export' | 'settings' | 'browse' | 'bulk' }
   | { page: 'resolve-item'; id: string }
   | { page: 'list'; list: ListCtx; base: string; detail: Detail };
 
@@ -73,6 +79,7 @@ export function parseView(parts: string[]): View {
     case 'export':
     case 'settings':
     case 'browse':
+    case 'bulk':
       return { page: head };
     case 'i':
       return a ? { page: 'resolve-item', id: a } : { page: 'dashboard' };
@@ -84,6 +91,8 @@ export function parseView(parts: string[]): View {
     case 'all':
     case 'unassigned':
     case 'archive':
+    case 'loans':
+    case 'inbox':
       list = { kind: head };
       tail = a ? [a, ...rest] : [];
       break;
@@ -114,6 +123,9 @@ export const links = {
   all: () => '/all',
   unassigned: () => '/unassigned',
   archive: () => '/archive',
+  loans: () => '/loans',
+  inbox: () => '/inbox',
+  bulk: () => '/bulk',
   container: (id: string) => `/c/${encodeURIComponent(id)}`,
   containerInfo: (id: string) => `/c/${encodeURIComponent(id)}/info`,
   containerEdit: (id: string) => `/c/${encodeURIComponent(id)}/edit`,

@@ -92,8 +92,14 @@ export async function setMeta(key: string, value: unknown) {
 /** Seeds default fields, container types and settings on first run. */
 export async function ensureSeeded() {
   await db.transaction('rw', [db.fields, db.containerTypes, db.settings], async () => {
-    if ((await db.fields.count()) === 0) await db.fields.bulkPut(defaultFields(0));
-    if ((await db.containerTypes.count()) === 0) await db.containerTypes.bulkPut(defaultContainerTypes(0));
+    // Add any built-in field or type this install doesn't know yet (new in an update).
+    // Deleted ones keep a tombstone, so they aren't brought back.
+    const fields = defaultFields(0);
+    const haveF = new Set((await db.fields.toArray()).map((x) => x.id));
+    await db.fields.bulkPut(fields.filter((x) => !haveF.has(x.id)));
+    const types = defaultContainerTypes(0);
+    const haveT = new Set((await db.containerTypes.toArray()).map((x) => x.id));
+    await db.containerTypes.bulkPut(types.filter((x) => !haveT.has(x.id)));
     if ((await db.settings.count()) === 0) await db.settings.put(defaultSettings(0));
   });
 }

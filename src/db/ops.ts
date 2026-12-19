@@ -4,9 +4,11 @@ import type {
   Container,
   ContainerType,
   FieldDef,
+  FieldValue,
   ID,
   Instance,
   InstanceStatus,
+  Loan,
   Item,
   ItemFieldRule,
   SyncedTable,
@@ -174,6 +176,84 @@ export const saveItem = (item: Item, isNew: boolean) =>
 export const saveContainer = (c: Container, isNew: boolean) =>
   change(isNew ? `Add “${c.name}”` : `Edit “${c.name}”`, (w) => w.put('containers', c));
 
+/** Quick add: items with just a name, flagged for the Inbox so their details get filled in later. */
+export async function quickAddItems(names: string[], containerId: ID | null = null) {
+  const items = names
+    .map((n) => n.trim())
+    .filter(Boolean)
+    .map((name) => ({ ...newItem(containerId), values: { name }, inbox: true }));
+  if (!items.length) return [];
+  await change(items.length === 1 ? `Quick add “${items[0].values.name}”` : `Quick add ${items.length} items`, async (w) => {
+    for (const it of items) await w.put('items', it);
+  });
+  return items;
+}
+
+export interface BulkRow {
+  location: { id: ID | null; missing: string[] };
+  qty: number;
+  itemValues: Record<string, FieldValue>;
+  unitValues: Record<string, FieldValue>;
+  attachmentIds: ID[];
+  /** Add as more units of this existing item instead of a new item. */
+  unitOf?: ID;
+  inbox?: boolean;
+}
+
+/** "Add several": creates missing containers, new items and extra units in one undoable step. */
+export async function bulkAdd(rows: BulkRow[]): Promise<{ items: number; units: number; containers: number }> {
+  const made = new Map<string, ID>();
+  let containers = 0;
+  let items = 0;
+  let units = 0;
+  await change(`Add ${rows.length} item${rows.length === 1 ? '' : 's'}`, async (w) => {
+    const place = async (loc: BulkRow['location']) => {
+      let parent = loc.id;
+      for (const name of loc.missing) {
+        const key = `${parent ?? ''}/${name.toLowerCase()}`;
+        let id = made.get(key);
+        if (!id) {
+          const c = newContainer(parent, name);
+          await w.put('containers', c);
+          made.set(key, c.id);
+          containers++;
+          id = c.id;
+        }
+        parent = id;
+      }
+      return parent;
+    };
+    const extra = new Map<ID, Item>(); // existing items being extended (several rows may hit the same one)
+    for (const r of rows) {
+      const where = await place(r.location);
+      const qty = Math.max(1, Math.floor(r.qty) || 1);
+      if (r.unitOf) {
+        const base = extra.get(r.unitOf) ?? (await db.items.get(r.unitOf));
+        if (!base) continue;
+        const add: Instance[] = base.trackIndividually
+          ? Array.from({ length: qty }, (_, i) => ({ ...newInstance(where), values: { ...r.unitValues }, attachments: i === 0 ? r.attachmentIds : [] }))
+          : [{ ...newInstance(where, qty), values: { ...r.unitValues }, attachments: r.attachmentIds }];
+        const next = { ...base, instances: [...base.instances, ...add] };
+        extra.set(base.id, next);
+        await w.put('items', next);
+        units += qty;
+      } else {
+        const it = newItem(where);
+        await w.put('items', {
+          ...it,
+          values: { ...r.itemValues },
+          trackIndividually: qty === 1,
+          instances: [{ ...newInstance(where, qty), values: { ...r.unitValues } }],
+          attachments: r.attachmentIds,
+          inbox: r.inbox || undefined,
+        });
+        items++;
+      }
+    }
+  });
+  return { items, units, containers };
+}
+
 export async function deleteItem(id: ID) {
   return change('Delete item', (w) => w.remove('items', id));
 }
@@ -273,11 +353,28 @@ export async function archiveInstances(
               archivedFromContainerId: u.containerId,
               archivedFromPath: pathOf(u.containerId),
               containerId: null,
+              loan: null,
             }
           : u,
       ),
     }),
   );
+}
+
+/** Lend out (loan) or mark returned (null) some of an item's units. */
+export async function lendUnits(itemId: ID, instanceIds: ID[] | 'all', loan: Loan | null) {
+  const it = await db.items.get(itemId);
+  if (!it) return;
+  const pick = (u: Instance) => (instanceIds === 'all' || instanceIds.includes(u.id)) && u.status === 'active';
+  return change(loan ? `Lend to ${loan.to}` : 'Mark returned', (w) =>
+    w.put('items', { ...it, instances: it.instances.map((u) => (pick(u) ? { ...u, loan } : u)) }),
+  );
+}
+
+export async function lendContainer(id: ID, loan: Loan | null) {
+  const c = await db.containers.get(id);
+  if (!c) return;
+  return change(loan ? `Lend ${c.name} to ${loan.to}` : `${c.name} returned`, (w) => w.put('containers', { ...c, loan }));
 }
 
 export async function restoreInstance(itemId: ID, instanceId: ID, containerId: ID | null) {

@@ -8,11 +8,12 @@ import { change, saveContainerType, saveField, saveFields, uid } from '../db/ops
 import type { ContainerType, FieldDef, FieldScope, FieldType, Snapshot } from '../db/schema';
 import { SYNCED_TABLES } from '../db/schema';
 import { mergeSnapshots } from '../sync/merge';
-import { connectDrive, disconnectDrive, getStatus, isSyncEnabled, subscribeStatus, syncNow } from '../sync/engine';
+import { connectDrive, disconnectDrive, driveLocation, getStatus, isSyncEnabled, subscribeStatus, syncNow } from '../sync/engine';
 import { builtInClientId, getClientId, setClientId } from '../sync/drive';
 import { downloadBlob } from '../lib/export';
 import { dateTime, relTime } from '../lib/format';
 import { loadSampleData } from '../db/sample';
+import { getTheme, setTheme, type ThemePref } from '../lib/theme';
 
 const TABS = [
   ['sync', 'Sync & backup'],
@@ -100,13 +101,14 @@ function SyncTab() {
           {enabled && <span className="muted small">Last synced {relTime(s.lastSync)}</span>}
           {s.message && <span className="small">{s.message}</span>}
         </div>
+        {enabled && <DriveLocation lastSync={s.lastSync} />}
         {enabled ? (
           <div className="row gap">
             <button className="btn primary" disabled={busy} onClick={wrap(syncNow)}>
               Sync now
             </button>
             {s.state === 'auth' && (
-              <button className="btn" disabled={busy} onClick={wrap(connectDrive)}>
+              <button className="btn" data-drive-connect disabled={busy} onClick={wrap(connectDrive)}>
                 Reconnect
               </button>
             )}
@@ -132,6 +134,7 @@ function SyncTab() {
             )}
             <button
               className="btn primary"
+              data-drive-connect
               disabled={busy || !clientId.trim()}
               onClick={wrap(async () => {
                 setClientId(clientId === builtInClientId() ? '' : clientId);
@@ -193,6 +196,41 @@ function SyncTab() {
         </div>
       </section>
     </>
+  );
+}
+
+/** Where the data file lives in Google Drive, with links to open it. */
+function DriveLocation({ lastSync }: { lastSync: number | null }) {
+  const loc = useLiveQuery(() => driveLocation(), [lastSync]);
+  if (!loc) return null;
+  return (
+    <div className="drive-loc">
+      <div className="drive-path">
+        <span aria-hidden>📁</span>
+        <span>
+          {loc.email ? <b>{loc.email}</b> : 'My Drive'} › Rembry › <code>rembry-data.json</code>
+        </span>
+      </div>
+      <div className="row gap wrap">
+        <a className="btn small" href={loc.folderUrl} target="_blank" rel="noopener">
+          <Icon name="folder" size={14} /> Open Rembry folder
+        </a>
+        {loc.fileUrl && (
+          <a className="btn small" href={loc.fileUrl} target="_blank" rel="noopener">
+            <Icon name="file" size={14} /> Open data file
+          </a>
+        )}
+        <button
+          className="btn small"
+          onClick={() => {
+            void navigator.clipboard?.writeText(loc.folderUrl).then(() => toast('Folder link copied'));
+          }}
+        >
+          <Icon name="copy" size={14} /> Copy folder link
+        </button>
+      </div>
+      <p className="muted small">Photos are in Rembry › files, daily backups in Rembry › backups. Google signs you in for an hour at a time; Rembry renews that quietly when you next tap, so you rarely see “Reconnect”.</p>
+    </div>
   );
 }
 
@@ -387,8 +425,36 @@ function GeneralTab() {
   const inv = useInventory();
   const s = inv.settings;
   const save = (p: Partial<typeof s>) => change('Change settings', (w) => w.put('settings', { ...s, ...p }));
+  const [theme, setThemeState] = useState<ThemePref>(getTheme());
   return (
     <section className="card">
+      <div className="stack">
+        Appearance
+        <div className="seg" role="radiogroup" aria-label="Appearance">
+          {(
+            [
+              ['system', '🖥️ System'],
+              ['light', '☀️ Light'],
+              ['dark', '🌙 Dark'],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={theme === k}
+              className={theme === k ? 'on' : ''}
+              onClick={() => {
+                setTheme(k);
+                setThemeState(k);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="muted small">Saved on this device only.</span>
+      </div>
       <label className="stack">
         Currency
         <select value={s.currency} onChange={(e) => void save({ currency: e.target.value })}>

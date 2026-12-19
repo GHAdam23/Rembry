@@ -124,6 +124,7 @@ export function defaultContainerTypes(t = 0): ContainerType[] {
       fields: [f('vin', 'VIN'), f('plate', 'License plate'), f('year', 'Year', 'number')],
       hiddenItemFields: [],
     },
+    { id: 'ctype-work', name: 'Work', icon: '💼', fields: [f('employer', 'Employer / office')], hiddenItemFields: [] },
     { id: 'ctype-storage', name: 'Off-site storage', icon: '🏢', fields: [f('unit', 'Unit #'), f('accessCode', 'Access notes')], hiddenItemFields: [] },
   ];
   return types.map((x, i) => ({ ...x, order: i, createdAt: t, updatedAt: t }));

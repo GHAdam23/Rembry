@@ -89,13 +89,18 @@ function numCell(v: FieldValue | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export function buildRows(inv: Inventory, opts: ExportOptions, cols: ExportColumn[]): ExportRow[] {
+/** Which units an export covers. */
+export function unitInScope(inv: Inventory, opts: ExportOptions): (u: Instance) => boolean {
   const scope = opts.containerId ? (opts.includeSub ? inv.descendants(opts.containerId) : new Set([opts.containerId])) : null;
-  const inScope = (u: Instance) => {
+  return (u: Instance) => {
     if (u.status === 'active') return !scope || (!!u.containerId && scope.has(u.containerId));
     if (!opts.includeArchived) return false;
     return !scope || (!!u.archivedFromContainerId && scope.has(u.archivedFromContainerId));
   };
+}
+
+export function buildRows(inv: Inventory, opts: ExportOptions, cols: ExportColumn[]): ExportRow[] {
+  const inScope = unitInScope(inv, opts);
   const fileLinks = (it: Item, units: Instance[]) =>
     [...it.attachments, ...units.flatMap((u) => u.attachments)]
       .map((id) => inv.attachments.get(id))

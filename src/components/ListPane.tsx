@@ -1,20 +1,22 @@
 import { useMemo, useState } from 'react';
 import { Icon } from './Icon';
-import { Breadcrumbs, Thumb } from './common';
+import { BoxIcon, Breadcrumbs, Thumb } from './common';
 import { DND_CONTAINER, DND_ITEM, SearchFilters, setSearch, useDropTarget, useSearch } from './Sidebar';
 import { go, links, useInventory, useLocalState, type ListCtx, type View } from '../state';
 import { activeUnits, Inventory, isEmptyValue, itemTitle, quantityOf, unitValue } from '../lib/model';
 import { isFiltering, runSearch, sortItems, type SearchState, type SortKey } from '../lib/search';
 import { money, relTime } from '../lib/format';
 import { ARCHIVE_STATUSES, type Container, type ID, type Instance, type Item } from '../db/schema';
+import { allLoans, dueText, loanState, type LoanEntry } from '../lib/loans';
+import { QuickAddForm } from './QuickAdd';
 
 type ListView = Extract<View, { page: 'list' }>;
 
-function listTitle(inv: Inventory, list: ListCtx): { icon: string; name: string } {
+function listTitle(inv: Inventory, list: ListCtx): { icon: React.ReactNode; name: string } {
   switch (list.kind) {
     case 'container': {
       const c = inv.containers.get(list.id);
-      return { icon: inv.iconOf(c), name: c?.name ?? 'Missing container' };
+      return { icon: <BoxIcon c={c} />, name: c?.name ?? 'Missing container' };
     }
     case 'all':
       return { icon: '🗂️', name: 'All items' };
@@ -22,6 +24,10 @@ function listTitle(inv: Inventory, list: ListCtx): { icon: string; name: string 
       return { icon: '❔', name: 'Unassigned' };
     case 'archive':
       return { icon: '🗃️', name: 'Archive' };
+    case 'loans':
+      return { icon: '🤝', name: 'On loan' };
+    case 'inbox':
+      return { icon: '📥', name: 'Inbox' };
   }
 }
 
@@ -65,11 +71,16 @@ function ItemRow({
         }}
         title={sort === 'added' || sort === 'edited' ? `${sort === 'added' ? 'Added' : 'Edited'} ${new Date(when).toLocaleString()}` : undefined}
       >
-        <Thumb src={inv.coverThumb(it)} size={40} />
+        <Thumb src={inv.coverThumb(it)} category={it.values.category ?? ''} size={40} />
         <span className="row-body">
           <span className="row-title">
             {itemTitle(it)}
             {qty > 1 && <span className="qty-badge">×{qty}</span>}
+            {it.inbox && <span className="loan-pill inbox">📥</span>}
+            {(() => {
+              const l = activeUnits(it).find((u) => u.loan)?.loan;
+              return l ? <span className={`loan-pill ${loanState(l)}`} title={`Lent to ${l.to}`}>🤝</span> : null;
+            })()}
           </span>
           {sub && <span className="row-sub">{sub}</span>}
         </span>
@@ -96,7 +107,7 @@ function ContainerRow({ c, href }: { c: Container; href: string }) {
         }}
         {...drop.props}
       >
-        <span className="row-box-icon">{inv.iconOf(c)}</span>
+        <span className="row-box-icon"><BoxIcon c={c} /></span>
         <span className="row-body">
           <span className="row-title">{c.name}</span>
           <span className="row-sub">
@@ -117,7 +128,7 @@ function ArchiveRow({ it, u, href, selected }: { it: Item; u: Instance; href: st
   return (
     <li>
       <a className={`row-link ${selected ? 'selected' : ''}`} href={`#${href}`}>
-        <Thumb src={inv.coverThumb(it)} size={40} />
+        <Thumb src={inv.coverThumb(it)} category={it.values.category ?? ''} size={40} />
         <span className="row-body">
           <span className="row-title">
             {itemTitle(it)} <span className={`badge status-${u.status}`}>{label}</span>
@@ -125,6 +136,31 @@ function ArchiveRow({ it, u, href, selected }: { it: Item; u: Instance; href: st
           <span className="row-sub">From {u.archivedFromPath || 'unknown'}</span>
         </span>
         <span className="row-note">{u.archivedAt ? relTime(u.archivedAt) : ''}</span>
+      </a>
+    </li>
+  );
+}
+
+function LoanRow({ e, href, selected }: { e: LoanEntry; href: string; selected: boolean }) {
+  const inv = useInventory();
+  const state = loanState(e.loan);
+  return (
+    <li>
+      <a className={`row-link ${selected ? 'selected' : ''}`} href={`#${href}`}>
+        {e.kind === 'unit' ? (
+          <Thumb src={inv.coverThumb(e.item)} category={e.item.values.category ?? ''} size={40} />
+        ) : (
+          <span className="row-box-icon">
+            <BoxIcon c={e.container} />
+          </span>
+        )}
+        <span className="row-body">
+          <span className="row-title">{e.title}</span>
+          <span className="row-sub">
+            {e.loan.to} · <span className={`loan-due ${state}`}>{dueText(e.loan)}</span>
+          </span>
+        </span>
+        <span className={`loan-pill ${state}`}>{state === 'overdue' ? 'Overdue' : state === 'due-soon' ? 'Soon' : 'Out'}</span>
       </a>
     </li>
   );
@@ -166,6 +202,14 @@ export function ListPane({ view }: { view: ListView }) {
           { value: 0, qty: 0 },
         );
 
+    if (list.kind === 'loans') {
+      let rows = allLoans(inv);
+      if (s.q.trim()) {
+        const q = s.q.trim().toLowerCase();
+        rows = rows.filter((e) => `${e.title} ${e.loan.to} ${e.loan.note ?? ''}`.toLowerCase().includes(q));
+      }
+      return { kind: 'loans' as const, rows };
+    }
     if (list.kind === 'archive') {
       const pool = searching ? runSearch(inv, scoped) : inv.items;
       const rows: { it: Item; u: Instance }[] = [];
@@ -182,6 +226,9 @@ export function ListPane({ view }: { view: ListView }) {
       pool = nested || searching ? inv.items.filter((it) => activeUnits(it).some((u) => where!.has(u.containerId))) : inv.direct.get(list.id) ?? [];
       if (!searching) containers = inv.childrenOf(list.id);
       if (searching) pool = runSearch(inv, scoped, s.status === 'active' ? pool : inv.items);
+    } else if (list.kind === 'inbox') {
+      pool = inv.items.filter((it) => it.inbox);
+      if (searching) pool = runSearch(inv, scoped, pool);
     } else if (list.kind === 'unassigned') {
       where = new Set<ID | null>([null]);
       pool = inv.direct.get(null) ?? [];
@@ -194,7 +241,8 @@ export function ListPane({ view }: { view: ListView }) {
     return { kind: 'items' as const, containers, items, showPath: list.kind === 'all' || nested || searching };
   }, [inv, list, s, scoped, nested, searching]);
 
-  const count = content.kind === 'archive' ? content.rows.length : content.items.length;
+  const count = content.kind === 'items' ? content.items.length : content.rows.length;
+  const special = list.kind === 'archive' || list.kind === 'loans';
 
   return (
     <section className="list-pane" aria-label={`${name} contents`}>
@@ -233,7 +281,7 @@ export function ListPane({ view }: { view: ListView }) {
                 <Icon name="info" />
               </a>
             )}
-            {list.kind !== 'archive' && (
+            {!special && (
               <div className="menu-wrap">
                 <button className="icon-btn on" onClick={() => setAddMenu(!addMenu)} aria-label="Add" aria-expanded={addMenu} title="Add">
                   <Icon name="plus" />
@@ -259,7 +307,7 @@ export function ListPane({ view }: { view: ListView }) {
             </label>
           )}
           <span className="grow" />
-          {list.kind !== 'archive' && <select className="small-select" value={s.sort} onChange={(e) => setSearch({ sort: e.target.value as SortKey })} aria-label="Sort by">
+          {!special && <select className="small-select" value={s.sort} onChange={(e) => setSearch({ sort: e.target.value as SortKey })} aria-label="Sort by">
             <option value="name">A–Z</option>
             <option value="edited">Recently edited</option>
             <option value="added">Recently added</option>
@@ -268,8 +316,27 @@ export function ListPane({ view }: { view: ListView }) {
         </div>
       </header>
 
+      {list.kind === 'inbox' && (
+        <div className="list-quick">
+          <QuickAddForm />
+          <button className="link-btn small" onClick={() => go(links.bulk())}>
+            Add several at once…
+          </button>
+        </div>
+      )}
       <div className="list-scroll">
-        {content.kind === 'archive' ? (
+        {content.kind === 'loans' ? (
+          <ul className="rows">
+            {content.rows.map((e) => (
+              <LoanRow
+                key={e.key}
+                e={e}
+                href={e.kind === 'unit' ? itemHref(e.item.id) : links.container(e.container.id)}
+                selected={e.kind === 'unit' && selectedItem === e.item.id}
+              />
+            ))}
+          </ul>
+        ) : content.kind === 'archive' ? (
           <ul className="rows">
             {content.rows.map(({ it, u }) => (
               <ArchiveRow key={u.id} it={it} u={u} href={itemHref(it.id)} selected={selectedItem === it.id} />
@@ -309,7 +376,7 @@ export function ListPane({ view }: { view: ListView }) {
             )}
           </>
         )}
-        {count === 0 && (content.kind === 'archive' || content.containers.length === 0) && (
+        {count === 0 && (content.kind !== 'items' || content.containers.length === 0) && (
           <div className="list-empty">
             {searching ? (
               <>
@@ -318,6 +385,10 @@ export function ListPane({ view }: { view: ListView }) {
                   Clear search
                 </button>
               </>
+            ) : list.kind === 'loans' ? (
+              <p>Nothing on loan. To lend something, open it and choose 🤝 Lend out from its ⋯ menu.</p>
+            ) : list.kind === 'inbox' ? (
+              <p>Inbox zero 🎉 Quick-added items wait here until you fill in their details.</p>
             ) : list.kind === 'archive' ? (
               <p>Nothing archived. Sold, lost or donated items go here, with where they came from.</p>
             ) : (

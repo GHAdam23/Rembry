@@ -16,7 +16,7 @@ export default defineConfig({
         name: 'Rembry — Home Inventory',
         short_name: 'Rembry',
         description: 'Keep track of your possessions, their value, and where they live.',
-        theme_color: '#2f5d50',
+        theme_color: '#2e7d5b',
         background_color: '#f6f5f1',
         display: 'standalone',
         start_url: '.',
