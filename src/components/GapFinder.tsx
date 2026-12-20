@@ -8,7 +8,7 @@ import { categoriesInUse } from '../lib/search';
 import { itemTitle } from '../lib/model';
 import { ingestFiles } from './Attachments';
 import { LocationPicker } from './LocationPicker';
-import { NumberInput, Thumb } from './common';
+import { FuzzyDateInput, NumberInput, Thumb } from './common';
 import { Icon } from './Icon';
 import { ScanButton } from './Scanner';
 
@@ -107,7 +107,7 @@ function GapQuestion({ gap, onNext, onNever }: { gap: Gap; onNext: () => void; o
       submit = text.trim() ? () => void setUnit('serialNumber', text.trim()) : null;
       break;
     case 'purchaseDate':
-      control = <input className="gap-input" type="date" value={text} onChange={(e) => setText(e.target.value)} />;
+      control = <FuzzyDateInput className="gap-input" value={text || null} onChange={(v) => setText(v ?? '')} />;
       submit = text ? () => void setUnit('purchaseDate', text) : null;
       break;
     case 'brand':

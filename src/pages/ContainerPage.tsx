@@ -271,6 +271,7 @@ const TYPES: { value: FieldType; label: string }[] = [
   { value: 'number', label: 'Number' },
   { value: 'currency', label: 'Money' },
   { value: 'date', label: 'Date' },
+  { value: 'items', label: 'Links to items' },
   { value: 'url', label: 'Link' },
   { value: 'checkbox', label: 'Yes / No' },
   { value: 'select', label: 'Choice list' },

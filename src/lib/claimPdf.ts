@@ -174,7 +174,7 @@ export async function buildClaimPdf(inv: Inventory, entries: ClaimEntry[], info:
   autoTable(doc, {
     startY: y + 32,
     margin: { left: M, right: M, top: 44, bottom: 40 },
-    head: [['#', 'Item', 'Location', 'Qty', 'Serial no.', 'Purchased', 'Price paid', 'Replacement']],
+    head: [['#', 'Item', 'Location', 'Qty', 'Serial no.', 'Purchased', 'Price paid', 'Retail / value']],
     body: rows.map((r) => [
       r.n,
       pdfText(r.sub && r.sub !== r.title ? `${r.title}\n${r.sub}` : r.title),
@@ -220,7 +220,16 @@ export async function buildClaimPdf(inv: Inventory, entries: ClaimEntry[], info:
       for (const [k, v] of Object.entries(it.values)) {
         if (k === 'name' || isEmptyValue(v)) continue;
         const f = inv.fields.find((x) => x.key === k);
-        lines.push([inv.labelFor(k), displayValue(v, f?.type ?? 'text')]);
+        const text =
+          f?.type === 'items'
+            ? String(v)
+                .split(',')
+                .map((id) => inv.items.find((x) => x.id === id.trim()))
+                .filter(Boolean)
+                .map((x) => itemTitle(x!))
+                .join(', ')
+            : displayValue(v, f?.type ?? 'text');
+        if (text) lines.push([inv.labelFor(k), text]);
       }
       e.units.forEach((u, ui) => {
         const tag = e.units.length > 1 ? `Unit ${ui + 1}: ` : '';

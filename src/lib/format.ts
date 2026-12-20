@@ -1,3 +1,4 @@
+import { formatFuzzyDate } from './dates';
 import type { FieldValue } from '../db/schema';
 
 let currency = 'USD';
@@ -44,10 +45,8 @@ export function displayValue(v: FieldValue | undefined, type: string): string {
       return money(typeof v === 'number' ? v : Number(v));
     case 'checkbox':
       return v ? 'Yes' : 'No';
-    case 'date': {
-      const d = new Date(String(v) + 'T00:00:00');
-      return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString(undefined, { dateStyle: 'medium' });
-    }
+    case 'date':
+      return formatFuzzyDate(String(v));
     default:
       return String(v);
   }

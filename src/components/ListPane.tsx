@@ -9,6 +9,8 @@ import { money, relTime } from '../lib/format';
 import { ARCHIVE_STATUSES, type Container, type ID, type Instance, type Item } from '../db/schema';
 import { allLoans, dueText, loanState, type LoanEntry } from '../lib/loans';
 import { QuickAddForm } from './QuickAdd';
+import { endOfLife, lifeState, lifeText, type LifeEntry } from '../lib/lifespan';
+import { formatFuzzyDate } from '../lib/dates';
 
 type ListView = Extract<View, { page: 'list' }>;
 
@@ -28,6 +30,8 @@ function listTitle(inv: Inventory, list: ListCtx): { icon: React.ReactNode; name
       return { icon: '🤝', name: 'On loan' };
     case 'inbox':
       return { icon: '📥', name: 'Inbox' };
+    case 'lifespan':
+      return { icon: '⏳', name: 'Wearing out' };
   }
 }
 
@@ -166,6 +170,27 @@ function LoanRow({ e, href, selected }: { e: LoanEntry; href: string; selected: 
   );
 }
 
+function LifeRow({ e, href, selected }: { e: LifeEntry; href: string; selected: boolean }) {
+  const inv = useInventory();
+  const state = lifeState(e);
+  const units = activeUnits(e.item);
+  const n = units.length > 1 ? units.indexOf(e.unit) + 1 : 0;
+  return (
+    <li>
+      <a className={`row-link ${selected ? 'selected' : ''}`} href={`#${href}`}>
+        <Thumb src={inv.coverThumb(e.item)} category={e.item.values.category ?? ''} size={40} />
+        <span className="row-body">
+          <span className="row-title">{itemTitle(e.item)}{n ? ` · unit ${n}` : ''}</span>
+          <span className="row-sub">
+            {e.from === 'purchased' ? 'Bought' : 'Made'} {formatFuzzyDate(String(e.from === 'purchased' ? e.unit.values.purchaseDate : e.unit.values.manufacturedDate))} · lasts {String(e.unit.values.lifespan ?? e.item.values.lifespan)}
+          </span>
+        </span>
+        <span className={`life-pill ${state}`}>{lifeText(e)}</span>
+      </a>
+    </li>
+  );
+}
+
 /** Middle pane: what's in the selected place (or the search results within it). */
 export function ListPane({ view }: { view: ListView }) {
   const inv = useInventory();
@@ -210,6 +235,10 @@ export function ListPane({ view }: { view: ListView }) {
       }
       return { kind: 'loans' as const, rows };
     }
+    if (list.kind === 'lifespan') {
+      const pool = searching ? runSearch(inv, scoped) : inv.items;
+      return { kind: 'life' as const, rows: endOfLife(pool) };
+    }
     if (list.kind === 'archive') {
       const pool = searching ? runSearch(inv, scoped) : inv.items;
       const rows: { it: Item; u: Instance }[] = [];
@@ -242,7 +271,7 @@ export function ListPane({ view }: { view: ListView }) {
   }, [inv, list, s, scoped, nested, searching]);
 
   const count = content.kind === 'items' ? content.items.length : content.rows.length;
-  const special = list.kind === 'archive' || list.kind === 'loans';
+  const special = list.kind === 'archive' || list.kind === 'loans' || list.kind === 'lifespan';
 
   return (
     <section className="list-pane" aria-label={`${name} contents`}>
@@ -336,6 +365,12 @@ export function ListPane({ view }: { view: ListView }) {
               />
             ))}
           </ul>
+        ) : content.kind === 'life' ? (
+          <ul className="rows">
+            {content.rows.map((e) => (
+              <LifeRow key={e.unit.id} e={e} href={itemHref(e.item.id)} selected={selectedItem === e.item.id} />
+            ))}
+          </ul>
         ) : content.kind === 'archive' ? (
           <ul className="rows">
             {content.rows.map(({ it, u }) => (
@@ -387,6 +422,8 @@ export function ListPane({ view }: { view: ListView }) {
               </>
             ) : list.kind === 'loans' ? (
               <p>Nothing on loan. To lend something, open it and choose 🤝 Lend out from its ⋯ menu.</p>
+            ) : list.kind === 'lifespan' ? (
+              <p>Nothing is near the end of its life. Items show up here when their purchase date plus their life span is close, so fill in both to get a heads-up.</p>
             ) : list.kind === 'inbox' ? (
               <p>Inbox zero 🎉 Quick-added items wait here until you fill in their details.</p>
             ) : list.kind === 'archive' ? (

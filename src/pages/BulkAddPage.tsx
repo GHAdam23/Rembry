@@ -6,6 +6,7 @@ import type { FieldDef, FieldValue, ID } from '../db/schema';
 import { bulkAdd, uid, type BulkRow } from '../db/ops';
 import { findDuplicates, normName, parseGrid, parseNumber, resolvePath, splitPath } from '../lib/bulk';
 import { itemTitle } from '../lib/model';
+import { parseFuzzyDate } from '../lib/dates';
 
 interface Row {
   id: string;
@@ -35,7 +36,7 @@ export function BulkAddPage() {
 
   const allFields = useMemo(() => [...inv.allFields('item'), ...inv.allFields('instance')].filter((f) => f.key !== 'name'), [inv]);
   const cols = colKeys.map((k) => allFields.find((f) => f.key === k)).filter((f): f is FieldDef => !!f);
-  const addable = allFields.filter((f) => !colKeys.includes(f.key));
+  const addable = allFields.filter((f) => !colKeys.includes(f.key) && f.type !== 'items');
   // Text columns in order, for pasting and Enter-to-move-down.
   const textCols = ['name', 'location', 'qty', ...cols.map((c) => c.key)];
 
@@ -119,6 +120,8 @@ export function BulkAddPage() {
             if (n === undefined) continue;
             v = n;
           } else if (c.type === 'checkbox') v = /^(y|yes|true|1|x)$/i.test(raw);
+          else if (c.type === 'date') v = parseFuzzyDate(raw) ?? raw;
+          else if (c.type === 'items') continue;
           (c.scope === 'instance' ? unitValues : itemValues)[c.key] = v;
         }
         const attachmentIds = r.files.length ? await ingestFiles(r.files, inv.settings.photoMaxEdge, inv.settings.photoQuality) : [];
@@ -237,7 +240,8 @@ export function BulkAddPage() {
                     {cols.map((c) => (
                       <td key={c.key}>
                         {input(r, i, c.key, {
-                          type: c.type === 'date' ? 'date' : 'text',
+                          type: 'text',
+                          placeholder: c.type === 'date' ? 'e.g. June 2021' : undefined,
                           inputMode: c.type === 'number' || c.type === 'currency' ? 'decimal' : undefined,
                           list: c.type === 'select' && c.options?.length ? `bulk-opt-${c.key}` : undefined,
                         })}

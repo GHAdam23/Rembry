@@ -2043,13 +2043,21 @@ table.preview {
   line-height: 1;
 }
 .nav-link.active,
-.side-nav-link.on,
-.tree-row.active {
+.side-nav-link.on {
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
-.tree-row.active .tree-name {
-  color: var(--accent-ink);
+/* The container showing on the right gets the same bold green as a selected item. */
+.tree-row.active {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+.tree-row.active .tree-name,
+.tree-row.active .tree-meta,
+.tree-row.active .tree-toggle,
+.tree-row.active .tree-link {
+  color: var(--primary-ink);
+  opacity: 1;
 }
 .nav-icon {
   font-size: 1.05rem;
@@ -2660,4 +2668,187 @@ button.chip.on {
   max-width: 70%;
   box-shadow: none;
   padding: 7px 14px 7px 8px;
+}
+/* item links */
+.refs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.refs .chips {
+  margin: 0;
+}
+.chips.inline {
+  display: inline-flex;
+  margin: 0;
+}
+.ref-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--primary-soft);
+  border-color: transparent;
+  color: var(--ink);
+  text-decoration: none;
+}
+.refs-search {
+  position: relative;
+}
+.refs-search input {
+  width: 100%;
+}
+.refs-menu {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  max-height: 280px;
+  overflow: auto;
+}
+.refs-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: none;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.refs-menu button:hover {
+  background: var(--hover);
+}
+.refs-menu .muted {
+  margin-left: auto;
+}
+.fuzzy-date {
+  position: relative;
+}
+.fuzzy-date input {
+  width: 100%;
+}
+.fuzzy-hint {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--primary);
+  margin-top: 3px;
+}
+.fuzzy-hint.bad {
+  color: var(--danger);
+}
+input.invalid {
+  border-color: var(--danger) !important;
+}
+/* one card for title + details */
+.item-card .item-details {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 14px;
+}
+.more-fields-btn {
+  margin: 4px 0 8px;
+}
+.more-group {
+  margin-top: 12px;
+}
+.more-group .chips {
+  margin-top: 6px;
+}
+.title-photo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+button.banner-photo {
+  border: 0;
+  padding: 0;
+  cursor: zoom-in;
+}
+.photo-slot {
+  position: relative;
+  cursor: pointer !important;
+  border: 2px dashed var(--accent) !important;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.photo-slot img {
+  position: absolute;
+  inset: 0;
+  opacity: 0.55;
+}
+.photo-slot-label {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+.photo-slot.has-photo .photo-slot-label {
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  border-radius: 8px;
+  padding: 3px 6px;
+}
+.cat-scope summary {
+  cursor: pointer;
+  color: var(--muted);
+  white-space: nowrap;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cat-scope[open] summary {
+  color: var(--accent-ink);
+}
+.cat-scope-list {
+  position: absolute;
+  z-index: 10;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 8px 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  display: grid;
+  gap: 4px;
+}
+.installed-here {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+/* ---- Wearing out (end of life) */
+.life-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--warn) 22%, transparent);
+  color: color-mix(in srgb, var(--warn) 60%, var(--ink));
+}
+.life-pill.past {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  color: var(--danger);
+}
+.dash-search .search-input {
+  margin-bottom: 10px;
 }

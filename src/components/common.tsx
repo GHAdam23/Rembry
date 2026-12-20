@@ -2,6 +2,8 @@ import { categoryLook } from '../lib/theme';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { ScanButton } from './Scanner';
+import { ItemRefsInput, ItemRefsView } from './ItemRefs';
+import { formatFuzzyDate, parseFuzzyDate } from '../lib/dates';
 import { dismissToast, links, useInventory, useToasts } from '../state';
 import type { Container, FieldValue, ID } from '../db/schema';
 import type { FieldLike } from '../lib/model';
@@ -179,6 +181,46 @@ export function NumberInput({
 /** Fields where "N/A" (not available / not applicable) is a valid answer. */
 const NA_FIELDS = new Set(['serialNumber', 'assetNumber']);
 
+/**
+ * A date you can type loosely: "2021", "June 2021", "6/6/21", "June 6 2021".
+ * It's understood as you type and tidied up when you leave the box.
+ */
+export function FuzzyDateInput({ id, value, onChange, className }: { id?: string; value: string | null; onChange: (v: string | null) => void; className?: string }) {
+  const shown = value ? formatFuzzyDate(value) : '';
+  const [text, setText] = useState(shown);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    if (!focused) setText(shown);
+  }, [shown, focused]);
+  const parsed = text.trim() ? parseFuzzyDate(text) : null;
+  const bad = text.trim() !== '' && !parsed;
+  return (
+    <div className="fuzzy-date">
+      <input
+        id={id}
+        className={`${className ?? ''} ${bad ? 'invalid' : ''}`}
+        type="text"
+        value={focused ? text : shown}
+        placeholder="Year, month & year, or full date"
+        autoComplete="off"
+        onFocus={() => {
+          setFocused(true);
+          setText(shown);
+        }}
+        onChange={(e) => {
+          setText(e.target.value);
+          const p = e.target.value.trim() ? parseFuzzyDate(e.target.value) : null;
+          if (p || !e.target.value.trim()) onChange(p);
+        }}
+        onBlur={() => setFocused(false)}
+      />
+      {focused && text.trim() !== '' && (
+        <span className={`fuzzy-hint ${bad ? 'bad' : ''}`}>{bad ? 'Try “2021”, “June 2021” or “6/6/2021”' : `= ${formatFuzzyDate(parsed!)}`}</span>
+      )}
+    </div>
+  );
+}
+
 export function FieldInput({
   field,
   value,
@@ -203,7 +245,9 @@ export function FieldInput({
         </div>
       );
     case 'date':
-      return <input id={id} type="date" value={String(v)} onChange={(e) => onChange(e.target.value || null)} />;
+      return <FuzzyDateInput id={id} value={v === '' ? null : String(v)} onChange={onChange} />;
+    case 'items':
+      return <ItemRefsInput id={id} value={v} onChange={onChange} placeholder={field.placeholder} />;
     case 'url':
       return <input id={id} type="url" inputMode="url" value={String(v)} placeholder="https://" onChange={(e) => onChange(e.target.value)} />;
     case 'checkbox':
@@ -251,6 +295,7 @@ export function FieldInput({
 }
 
 export function FieldView({ field, value }: { field: FieldLike; value: FieldValue | undefined }) {
+  if (field.type === 'items') return <ItemRefsView value={value} />;
   const text = displayValue(value, field.type);
   if (field.type === 'url' && text) {
     const safe = /^https?:\/\//i.test(text) ? text : `https://${text}`;

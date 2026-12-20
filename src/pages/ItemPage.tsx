@@ -2,7 +2,8 @@ import { categoryLook } from '../lib/theme';
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { Breadcrumbs, Empty, NumberInput, FieldInput, FieldView, Modal } from '../components/common';
-import { Attachments } from '../components/Attachments';
+import { Attachments, TitlePhoto } from '../components/Attachments';
+import { MoreFields } from '../components/MoreFields';
 import { LocationPicker } from '../components/LocationPicker';
 import { LoanDialog, LoanStrip } from '../components/LoanDialog';
 import { containerLoan, loanState } from '../lib/loans';
@@ -24,6 +25,12 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
   const [picker, setPicker] = useState<{ unitIds: ID[] | 'all'; current: ID | null } | null>(null);
   const [archiving, setArchiving] = useState<ID[] | null>(null);
   const [menu, setMenu] = useState(false);
+  // Fields picked with "+ More fields" while editing (shown even while empty).
+  const [added, setAdded] = useState<string[]>([]);
+  const [pickingFields, setPickingFields] = useState(false);
+  useEffect(() => {
+    if (!editing) setAdded([]);
+  }, [editing, id]);
   const [lending, setLending] = useState<{ unitIds: ID[] | 'all'; loan: Loan | null } | null>(null);
 
   // Keep the view in step with the database while not editing (undo, sync, moves).
@@ -50,7 +57,7 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
   const units = activeUnits(item);
   const archivedUnits = item.instances.filter((u) => u.status !== 'active');
   const primaryLoc = units[0]?.containerId ?? newIn ?? null;
-  const fieldsFor = useMemo(() => inv.itemFieldsFor(primaryLoc), [inv, primaryLoc]);
+  const fieldsFor = useMemo(() => inv.itemFieldsFor(primaryLoc, item.values.category), [inv, primaryLoc, item.values.category]);
 
   if (id && !stored) {
     return (
@@ -184,15 +191,33 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
   const total = units.reduce((n, u) => n + unitValue(item, u).value, 0);
   const anyValued = units.some((u) => unitValue(item, u).basis !== 'none');
   const cover = item.coverId ?? [...item.attachments, ...units.flatMap((u) => u.attachments)].find((a) => inv.attachments.get(a)?.kind === 'photo');
-  const coverThumb = cover ? inv.attachments.get(cover)?.thumb : undefined;
   const sameLoc = units.every((u) => u.containerId === units[0]?.containerId);
 
   const subtitle = [item.values.brand, item.values.model].filter((x) => !isEmptyValue(x)).join(' · ');
 
   return (
     <div className={`page item-page ${editing ? 'is-editing' : ''}`} onKeyDown={onKey}>
-      {/* ------------------------------------------------ banner */}
-      <section className="banner">
+      {!editing && item.inbox && (
+        <div className="inbox-strip">
+          <span aria-hidden>📥</span>
+          <span className="grow">In your Inbox, waiting for details.</span>
+          <button className="btn small primary" onClick={() => setEditing(true)}>
+            <Icon name="pencil" size={14} /> Fill in details
+          </button>
+          <button
+            className="btn small"
+            onClick={async () => {
+              await saveItem({ ...item, inbox: false }, false);
+              done('Cleared from Inbox');
+            }}
+          >
+            Done
+          </button>
+        </div>
+      )}
+
+      {/* ------------------------------------------------ title + details: one card */}
+      <section className="banner item-card">
         <div className="banner-top">
           {units.length === 0 && archivedUnits.length > 0 ? (
             <a className="crumb small" href="#/archive">
@@ -250,15 +275,16 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
         </div>
 
         <div className="banner-main">
-          {coverThumb ? (
-            <div className="banner-photo">
-              <img src={coverThumb} alt="" />
-            </div>
-          ) : (
-            <div className="banner-photo emoji" style={{ background: `hsl(${categoryLook(item.values.category).hue} 85% var(--thumb-l, 92%))` }}>
-              {categoryLook(item.values.category).emoji}
-            </div>
-          )}
+          <TitlePhoto
+            coverId={cover}
+            editing={editing}
+            onAdd={(ids) => setDraft((d) => ({ ...d, attachments: [...d.attachments, ...ids], coverId: ids[0] }))}
+            fallback={
+              <div className="banner-photo emoji" style={{ background: `hsl(${categoryLook(item.values.category).hue} 85% var(--thumb-l, 92%))` }}>
+                {categoryLook(item.values.category).emoji}
+              </div>
+            }
+          />
           <div className="banner-text">
             {editing ? (
               <input
@@ -315,47 +341,59 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
             )}
           </div>
         </div>
-      </section>
-
-      {!editing && item.inbox && (
-        <div className="inbox-strip">
-          <span aria-hidden>📥</span>
-          <span className="grow">In your Inbox, waiting for details.</span>
-          <button className="btn small primary" onClick={() => setEditing(true)}>
-            <Icon name="pencil" size={14} /> Fill in details
-          </button>
-          <button
-            className="btn small"
-            onClick={async () => {
-              await saveItem({ ...item, inbox: false }, false);
-              done('Cleared from Inbox');
-            }}
-          >
-            Done
-          </button>
+        <div className="item-details">
+          <FieldGrid
+            fields={fieldsFor.item.filter((f) => f.key !== 'name')}
+            extraKeys={Object.keys(item.values).filter((k) => k !== 'name')}
+            added={added}
+            values={item.values}
+            editing={editing}
+            onChange={setValue}
+            idPrefix="item"
+          />
+          {!editing &&
+            (() => {
+              // Software and other digital goods that say they're installed on this item.
+              const refKeys = inv.fields.filter((f) => f.type === 'items' && !f.deleted).map((f) => f.key);
+              const here = inv.items.filter((o) => o.id !== item.id && refKeys.some((k) => String(o.values[k] ?? '').split(',').includes(item.id)));
+              if (!here.length) return null;
+              return (
+                <div className="installed-here">
+                  <span className="att-label">Installed here</span>
+                  <span className="chips inline">
+                    {here.map((o) => (
+                      <a key={o.id} className="chip ref-chip" href={`#${links.item(o.id)}`}>
+                        💿 {itemTitle(o)}
+                      </a>
+                    ))}
+                  </span>
+                </div>
+              );
+            })()}
+          {editing && (
+            <button className="btn small more-fields-btn" onClick={() => setPickingFields(true)}>
+              <Icon name="plus" size={14} /> More fields
+            </button>
+          )}
+          <Attachments
+            ids={editing ? item.attachments : item.attachments.filter((a) => a !== cover)}
+            editing={editing}
+            onChange={(ids) => setDraft((d) => ({ ...d, attachments: ids, coverId: d.coverId && ids.includes(d.coverId) ? d.coverId : null }))}
+            coverId={item.coverId}
+            onCover={(cid) => setDraft((d) => ({ ...d, coverId: cid }))}
+            label={editing ? 'Photos, manuals & documents' : 'More photos & documents'}
+            compact={!editing}
+          />
         </div>
-      )}
-
-      {/* ------------------------------------------------ master details */}
-      <section className="card">
-        <h2 className="card-title">Details</h2>
-        <FieldGrid
-          fields={fieldsFor.item.filter((f) => f.key !== 'name')}
-          extraKeys={editing ? [] : Object.keys(item.values).filter((k) => k !== 'name')}
-          values={item.values}
-          editing={editing}
-          onChange={setValue}
-          idPrefix="item"
-        />
-        <Attachments
-          ids={item.attachments}
-          editing={editing}
-          onChange={(ids) => setDraft((d) => ({ ...d, attachments: ids }))}
-          coverId={item.coverId}
-          onCover={(cid) => setDraft((d) => ({ ...d, coverId: cid }))}
-          label="Photos, manuals & documents"
-        />
       </section>
+      {pickingFields && (
+        <MoreFields
+          shown={new Set([...fieldsFor.item, ...fieldsFor.instance].map((f) => f.key).concat(added, Object.keys(item.values), units.flatMap((u) => Object.keys(u.values))))}
+          category={item.values.category}
+          onAdd={(key) => setAdded((a) => (a.includes(key) ? a : [...a, key]))}
+          onClose={() => setPickingFields(false)}
+        />
+      )}
 
       {/* ------------------------------------------------ units */}
       {units.map((u, i) => (
@@ -400,7 +438,8 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
             })()}
           <FieldGrid
             fields={fieldsFor.instance}
-            extraKeys={editing ? [] : Object.keys(u.values)}
+            extraKeys={Object.keys(u.values)}
+            added={added}
             values={u.values}
             editing={editing}
             onChange={(k, v) => setUnitValue(u.id, k, v)}
@@ -502,6 +541,7 @@ export function ItemPage({ id, newIn }: { id: ID | null; newIn?: ID | null }) {
 function FieldGrid({
   fields,
   extraKeys,
+  added = [],
   values,
   editing,
   onChange,
@@ -510,6 +550,8 @@ function FieldGrid({
   fields: FieldLike[];
   /** Keys with stored values that aren't in `fields` (e.g. hidden/disabled now) — shown read-only so no data disappears. */
   extraKeys: string[];
+  /** Fields picked with "+ More fields"; shown while editing even when empty. */
+  added?: string[];
   values: Record<string, FieldValue>;
   editing: boolean;
   onChange: (key: string, v: FieldValue) => void;
@@ -517,13 +559,18 @@ function FieldGrid({
 }) {
   const inv = useInventory();
   const known = new Set(fields.map((f) => f.key));
-  const extra: FieldLike[] = extraKeys
-    .filter((k) => !known.has(k) && !isEmptyValue(values[k]))
+  const scope = idPrefix === 'item' ? 'item' : 'instance';
+  const extraKeysAll = [...new Set([...extraKeys.filter((k) => !isEmptyValue(values[k])), ...(editing ? added : [])])];
+  const extra: FieldLike[] = extraKeysAll
+    .filter((k) => !known.has(k))
     .map((k) => {
-      const g = inv.fields.find((f) => f.key === k);
-      return g ? (g as FieldLike) : { key: k, label: inv.labelFor(k), type: 'text' };
-    });
-  const shown = editing ? fields : [...fields, ...extra].filter((f) => !isEmptyValue(values[f.key]));
+      const g = inv.fields.find((f) => f.key === k && !f.deleted);
+      return { field: (g as FieldLike | undefined) ?? { key: k, label: inv.labelFor(k), type: 'text' as const }, scope: g?.scope ?? scope };
+    })
+    // A field picked for the item goes in the item card; one picked per unit goes in each unit card.
+    .filter((x) => x.scope === scope || !isEmptyValue(values[x.field.key]))
+    .map((x) => x.field);
+  const shown = editing ? [...fields, ...extra] : [...fields, ...extra].filter((f) => !isEmptyValue(values[f.key]));
   if (!editing && shown.length === 0) return <p className="muted small">No details yet — tap the pencil to add some.</p>;
   return (
     <dl className={`field-grid ${editing ? 'editing' : ''}`}>

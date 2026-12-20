@@ -28,27 +28,34 @@ export async function loadSampleData() {
     return it;
   };
   const items = [
-    I(toolsBin, { name: 'Cordless Drill', brand: 'DeWalt', model: 'DCD771C2', category: 'Tools & Hardware', shortDescription: '20V MAX drill/driver kit', upc: '885911264465' },
-      [{ serialNumber: 'DW-55821', condition: 'Good', purchaseDate: '2021-05-14', purchasePrice: 99, replacementCost: 129, vendor: 'Home Depot' }], 40),
+    I(toolsBin, { name: 'Cordless Drill', brand: 'DeWalt', model: 'DCD771C2', category: 'Tools & Hardware', description: '20V MAX drill/driver kit', upc: '885911264465', msrp: 129 },
+      [{ serialNumber: 'DW-55821', condition: 'Good', purchaseDate: '2021-05-14', lifespan: '5 years', purchasePrice: 99, vendor: 'Home Depot' }], 40),
     I(toolsBin, { name: 'Socket Set', brand: 'Craftsman', model: 'CMMT12024', category: 'Tools & Hardware' },
       [{ condition: 'Like new', purchasePrice: 89.99, vendor: 'Lowe’s' }], 30),
-    I(workshop, { name: 'Table Saw', brand: 'SawStop', model: 'CNS175-TGP36', category: 'Tools & Hardware' },
-      [{ serialNumber: 'SS-901233', condition: 'Good', purchaseDate: '2020-11-02', purchasePrice: 1899, replacementCost: 2199, vendor: 'Woodcraft', warrantyExpires: '2027-11-02' }], 25),
-    I(living, { name: 'OLED TV', brand: 'LG', model: 'OLED65C3PUA', category: 'Electronics', shortDescription: '65" 4K OLED' },
-      [{ serialNumber: '305KRQX4H112', condition: 'Like new', purchaseDate: '2023-11-24', purchasePrice: 1796.99, replacementCost: 1599, vendor: 'Best Buy' }], 12),
-    I(living, { name: 'Sofa', brand: 'Article', model: 'Sven', category: 'Furniture', color: 'Charme Tan leather' },
-      [{ condition: 'Good', purchaseDate: '2019-03-10', purchasePrice: 1899, replacementCost: 2199 }], 8),
+    I(workshop, { name: 'Table Saw', brand: 'SawStop', model: 'CNS175-TGP36', category: 'Tools & Hardware', msrp: 2199 },
+      [{ serialNumber: 'SS-901233', condition: 'Good', purchaseDate: '2020-11-02', purchasePrice: 1899, vendor: 'Woodcraft', warrantyExpires: '2027-11-02' }], 25),
+    I(living, { name: 'OLED TV', brand: 'LG', model: 'OLED65C3PUA', category: 'Electronics', description: '65" 4K OLED', msrp: 1599 },
+      [{ serialNumber: '305KRQX4H112', condition: 'Like new', purchaseDate: '2023-11-24', lifespan: '8 years', purchasePrice: 1796.99, vendor: 'Best Buy' }], 12),
+    I(living, { name: 'Sofa', brand: 'Article', model: 'Sven', category: 'Furniture', color: 'Charme Tan leather', msrp: 2199 },
+      [{ condition: 'Good', purchaseDate: '2019-03', lifespan: '7-10 years', purchasePrice: 1899 }], 8),
     I(office, { name: 'Laptop', brand: 'Apple', model: 'MacBook Pro 14" M3', category: 'Electronics' },
       [{ serialNumber: 'C02XL0GHJGH5', assetNumber: 'IT-0042', condition: 'Good', purchaseDate: '2024-01-15', purchasePrice: 1999, vendor: 'Apple Store' }], 3),
-    I(office, { name: 'Monitor', brand: 'Dell', model: 'U2723QE', category: 'Electronics', shortDescription: '27" 4K USB-C' },
+    I(office, { name: 'Monitor', brand: 'Dell', model: 'U2723QE', category: 'Electronics', description: '27" 4K USB-C' },
       [
         { serialNumber: 'CN-0F7J8K-001', condition: 'Like new', purchasePrice: 579.99 },
         { serialNumber: 'CN-0F7J8K-002', condition: 'Good', purchasePrice: 529.99, conditionNote: 'Small scratch on bezel' },
       ], 2),
     I(closet, { name: 'Wool Overcoat', brand: 'J.Crew', category: 'Clothing & Accessories', color: 'Charcoal' },
       [{ size: 'M', condition: 'Good', purchasePrice: 348 }], 1),
+    I(home, { name: 'Water Heater', brand: 'Rheem', model: 'XG50T06EC36U1', category: 'Appliances', powerType: 'Gas', msrp: 749 },
+      [{ condition: 'Fair', purchaseDate: '2015', lifespan: '10-12 years', purchasePrice: 620 }], 50),
+    I(office, { name: 'Photo editing suite', brand: 'Adobe', model: 'Lightroom Classic', category: 'Digital Assets', activationCode: 'XXXX-XXXX-XXXX-1234', msrp: 119.88 },
+      [{ purchaseDate: '2025-01', lifespan: '1 year', purchasePrice: 119.88 }], 4),
     I(car, { name: 'Roadside Emergency Kit', category: 'Vehicles & Parts' }, [{ condition: 'New', purchasePrice: 59.99 }], 0),
   ];
+  const laptop = items.find((i) => i.values.name === 'Laptop');
+  const suite = items.find((i) => i.values.category === 'Digital Assets');
+  if (laptop && suite) suite.values.installedOn = laptop.id;
   // Archived example
   const bike = I(garage, { name: 'Mountain Bike', brand: 'Trek', model: 'Marlin 5', category: 'Sports & Fitness' }, [{ serialNumber: 'WTU123C4567', purchasePrice: 629.99 }], 60);
   bike.instances[0] = {

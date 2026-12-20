@@ -41,15 +41,50 @@ export type ValueBasis = 'replacement' | 'purchase' | 'retail' | 'none';
  * "Intelligent" value of one unit: cost to replace if known, else purchase price,
  * else the item's current retail price. Multiplied by the unit's quantity.
  */
+/** A unit is worth its current retail price (what it costs to replace), else what was paid for it. */
 export function unitValue(item: Item, u: Instance): { value: number; basis: ValueBasis } {
   const qty = u.qty || 1;
-  const r = num(u.values.replacementCost);
-  if (r !== null) return { value: r * qty, basis: 'replacement' };
-  const p = num(u.values.purchasePrice);
-  if (p !== null) return { value: p * qty, basis: 'purchase' };
   const m = num(item.values.msrp);
   if (m !== null) return { value: m * qty, basis: 'retail' };
+  const r = num(u.values.replacementCost); // older records
+  if (r !== null) return { value: r * qty, basis: 'retail' };
+  const p = num(u.values.purchasePrice);
+  if (p !== null) return { value: p * qty, basis: 'purchase' };
   return { value: 0, basis: 'none' };
+}
+
+/**
+ * Reads records written by earlier versions in today's shape (nothing is written
+ * back until the item is next saved): one Description instead of short/long ones,
+ * tags folded into it, and a per-unit "cost to replace" becoming the item's
+ * current retail price.
+ */
+export function normalizeItem(it: Item): Item {
+  const v = it.values;
+  const legacyItem = 'shortDescription' in v || 'longDescription' in v || 'tags' in v;
+  const legacyUnits = it.instances.some((u) => 'replacementCost' in u.values);
+  if (!legacyItem && !legacyUnits) return it;
+  const values = { ...v };
+  if (legacyItem) {
+    const parts = [values.description, values.shortDescription, values.longDescription].filter((x) => !isEmptyValue(x)).map(String);
+    if (!isEmptyValue(values.tags)) parts.push(`Tags: ${values.tags}`);
+    delete values.shortDescription;
+    delete values.longDescription;
+    delete values.tags;
+    if (parts.length) values.description = [...new Set(parts)].join('\n');
+  }
+  let instances = it.instances;
+  if (legacyUnits) {
+    const firstCost = it.instances.map((u) => u.values.replacementCost).find((x) => !isEmptyValue(x));
+    if (isEmptyValue(values.msrp) && firstCost !== undefined) values.msrp = firstCost;
+    instances = it.instances.map((u) => {
+      if (!('replacementCost' in u.values)) return u;
+      const uv = { ...u.values };
+      delete uv.replacementCost;
+      return { ...u, values: uv };
+    });
+  }
+  return { ...it, values, instances };
 }
 
 export interface Totals {
@@ -91,7 +126,7 @@ export class Inventory {
     for (const list of this.children.values()) list.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
     for (const t of types) if (!t.deleted) this.types.set(t.id, t);
     for (const a of attachments) if (!a.deleted) this.attachments.set(a.id, a);
-    this.items = items.filter((i) => !i.deleted);
+    this.items = items.filter((i) => !i.deleted).map(normalizeItem);
     for (const it of this.items) {
       const seen = new Set<ID | null>();
       for (const u of it.instances) {
@@ -189,7 +224,9 @@ export class Inventory {
   }
 
   /** Item/instance fields that apply in a container: global fields minus hidden ones, plus container extras (inherited). */
-  itemFieldsFor(containerId: ID | null): { item: FieldLike[]; instance: FieldLike[] } {
+  itemFieldsFor(containerId: ID | null, category?: unknown): { item: FieldLike[]; instance: FieldLike[] } {
+    const cat = String(category ?? '').trim().toLowerCase();
+    const forCategory = (f: FieldDef) => !f.categories?.length || f.categories.some((c) => c.toLowerCase() === cat);
     let hidden: string[] = [];
     const extraItem: LocalFieldDef[] = [];
     const extraInstance: LocalFieldDef[] = [];
@@ -212,7 +249,7 @@ export class Inventory {
     }
     const pick = (scope: 'item' | 'instance') =>
       this.fields
-        .filter((f) => f.scope === scope && f.enabled && !f.deleted && !hidden.includes(f.key))
+        .filter((f) => f.scope === scope && f.enabled && !f.deleted && !hidden.includes(f.key) && forCategory(f))
         .sort((a, b) => a.order - b.order) as FieldLike[];
     return {
       item: [...pick('item'), ...extraItem.map((f) => ({ ...f, local: true }))],

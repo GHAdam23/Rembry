@@ -12,6 +12,7 @@ export interface BaseRecord {
 }
 
 export type FieldType =
+  | 'items'
   | 'text'
   | 'longtext'
   | 'number'
@@ -38,6 +39,8 @@ export interface FieldDef extends BaseRecord {
   options?: string[];
   /** Hint shown in empty inputs. */
   placeholder?: string;
+  /** Only shown by default for items in these categories (empty = all). */
+  categories?: string[];
 }
 
 /** A field defined locally on a container type (only shows for containers of that type). */

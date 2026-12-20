@@ -34,19 +34,20 @@ export function findGaps(inv: Inventory, skipped: Set<string>): Gap[] {
       if (!skipped.has(gap.key)) out.push({ gap: { ...gap, item: it }, score: base + weight });
     };
     const cat = String(it.values.category ?? '');
+    const digital = /digital/i.test(cat); // software has no shelf, serial sticker or photo
     const photos = [...it.attachments, ...units.flatMap((u) => u.attachments)].some((a) => inv.attachments.get(a)?.kind === 'photo');
 
     for (const u of units) {
       const ul = unitLabel(it, u);
-      if (!u.containerId || !inv.containers.has(u.containerId)) add({ key: `${u.id}:location`, kind: 'location', unit: u, question: `Where do you keep the ${t}${ul}?` }, 60);
+      if (!digital && (!u.containerId || !inv.containers.has(u.containerId))) add({ key: `${u.id}:location`, kind: 'location', unit: u, question: `Where do you keep the ${t}${ul}?` }, 60);
       if (unitValue(it, u).basis === 'none')
         add({ key: `${u.id}:value`, kind: 'value', unit: u, question: `What did you pay for the ${t}${ul}?`, hint: 'Rough is fine. It counts toward your total value.' }, 50);
-      if (isEmptyValue(u.values.serialNumber) && (SERIAL_CATS.test(cat) || worth >= 300))
+      if (!digital && isEmptyValue(u.values.serialNumber) && (SERIAL_CATS.test(cat) || worth >= 300))
         add({ key: `${u.id}:serialNumber`, kind: 'serialNumber', unit: u, question: `What's the serial number of the ${t}${ul}?`, hint: 'Usually on a sticker on the back or bottom. Insurers and police ask for it.' }, 30);
       if (isEmptyValue(u.values.purchaseDate) && worth >= 100)
         add({ key: `${u.id}:purchaseDate`, kind: 'purchaseDate', unit: u, question: `When did you get the ${t}${ul}?` }, 15);
     }
-    if (!photos) add({ key: `${it.id}:photo`, kind: 'photo', question: `Snap a photo of the ${t}?`, hint: 'A picture is the best proof you own it.' }, 40);
+    if (!photos && !digital) add({ key: `${it.id}:photo`, kind: 'photo', question: `Snap a photo of the ${t}?`, hint: 'A picture is the best proof you own it.' }, 40);
     if (isEmptyValue(it.values.category)) add({ key: `${it.id}:category`, kind: 'category', question: `What kind of thing is the ${t}?` }, 35);
     if (isEmptyValue(it.values.brand) && worth >= 100 && !isEmptyValue(it.values.name))
       add({ key: `${it.id}:brand`, kind: 'brand', question: `Who makes the ${t}?` }, 10);

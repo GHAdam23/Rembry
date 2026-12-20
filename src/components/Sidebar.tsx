@@ -10,7 +10,8 @@ import { money, relTime } from '../lib/format';
 import { moveContainer, moveInstances } from '../db/ops';
 import type { Container, ID } from '../db/schema';
 import { allLoans, loanState } from '../lib/loans';
-import { QuickAddModal } from './QuickAdd';
+import { openQuickAdd } from './QuickAdd';
+import { endOfLife } from '../lib/lifespan';
 
 // ------------------------------------------------------------------ shared search state
 
@@ -294,6 +295,7 @@ function NavLink({
   label,
   count,
   badge,
+  zero,
   active,
 }: {
   href: string;
@@ -301,6 +303,8 @@ function NavLink({
   label: string;
   count?: number;
   badge?: { n: number; tone?: 'danger' | 'warn'; title?: string };
+  /** Show a 0 when empty (nothing to do is worth seeing). */
+  zero?: boolean;
   active: boolean;
 }) {
   return (
@@ -312,7 +316,7 @@ function NavLink({
           {badge.n}
         </span>
       ) : (
-        count !== undefined && count > 0 && <span className="tree-meta">{count}</span>
+        count !== undefined && (count > 0 || zero) && <span className="tree-meta">{count}</span>
       )}
     </a>
   );
@@ -328,10 +332,11 @@ export function NavPane() {
   const archived = inv.items.filter((i) => i.instances.some((u) => u.status !== 'active')).length;
   const unassigned = inv.totals(null, false).items;
   const inbox = inv.items.filter((i) => i.inbox).length;
+  const wearing = useMemo(() => endOfLife(inv.items), [inv]);
+  const wearingPast = wearing.filter((e) => e.left <= 0).length;
   const loans = allLoans(inv);
   const late = loans.filter((e) => loanState(e.loan) === 'overdue').length;
   const soon = loans.filter((e) => loanState(e.loan) === 'due-soon').length;
-  const [quick, setQuick] = useState(false);
   return (
     <aside className="nav-pane">
       <header className="side-head">
@@ -352,22 +357,19 @@ export function NavPane() {
         <SyncIndicator />
       </div>
       <div className="side-add">
-        <button className="btn accent small" onClick={() => setQuick(true)} title="Add an item with just a name">
+        <button className="btn accent small" onClick={openQuickAdd} title="Add an item with just a name (Q)">
           <span aria-hidden>⚡</span> Quick add
         </button>
         <button className="btn small" onClick={() => go(links.bulk())} title="Add many items in a grid">
           <Icon name="grid" size={14} /> Add several
         </button>
       </div>
-      {quick && <QuickAddModal onClose={() => setQuick(false)} />}
       <div className="side-scroll">
         <nav className="nav-links">
           <NavLink href={links.home()} icon="📊" label="Dashboard" active={kind === 'dashboard'} />
           <NavLink href={links.all()} icon="🗂️" label="All items" count={live} active={kind === 'all'} />
           {unassigned > 0 && <NavLink href={links.unassigned()} icon="❔" label="Unassigned" count={unassigned} active={kind === 'unassigned'} />}
-          {(inbox > 0 || kind === 'inbox') && (
-            <NavLink href={links.inbox()} icon="📥" label="Inbox" badge={{ n: inbox, tone: 'warn', title: 'Quick-added, waiting for details' }} active={kind === 'inbox'} />
-          )}
+          <NavLink href={links.inbox()} icon="📥" label="Inbox" count={0} zero badge={{ n: inbox, tone: 'warn', title: 'Quick-added, waiting for details' }} active={kind === 'inbox'} />
           {(loans.length > 0 || kind === 'loans') && (
             <NavLink
               href={links.loans()}
@@ -376,6 +378,16 @@ export function NavPane() {
               count={loans.length}
               badge={late || soon ? { n: late || soon, tone: late ? 'danger' : 'warn', title: late ? `${late} overdue` : `${soon} due soon` } : undefined}
               active={kind === 'loans'}
+            />
+          )}
+          {(wearing.length > 0 || kind === 'lifespan') && (
+            <NavLink
+              href={links.lifespan()}
+              icon="⏳"
+              label="Wearing out"
+              count={wearing.length}
+              badge={wearingPast ? { n: wearing.length, tone: 'warn', title: `${wearingPast} past their expected life, ${wearing.length - wearingPast} coming up` } : undefined}
+              active={kind === 'lifespan'}
             />
           )}
           <NavLink href={links.archive()} icon="🗃️" label="Archive" count={archived} active={kind === 'archive'} />

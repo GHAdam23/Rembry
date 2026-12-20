@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { Modal } from './common';
 import { useInventory, toast } from '../state';
@@ -224,6 +224,80 @@ export function Attachments({
           onShot={(f) => {
             void add([f]);
             toast('Photo added');
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The item's main photo, next to its title. In edit mode it becomes the place to take or add one.
+ */
+export function TitlePhoto({
+  coverId,
+  editing,
+  onAdd,
+  fallback,
+}: {
+  coverId: ID | null | undefined;
+  editing: boolean;
+  /** New attachment ids; the first becomes the main photo. */
+  onAdd: (ids: ID[]) => void;
+  fallback: ReactNode;
+}) {
+  const inv = useInventory();
+  const cover = coverId ? inv.attachments.get(coverId) : undefined;
+  const camInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [viewing, setViewing] = useState(false);
+  const [camera, setCamera] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const add = async (files: FileList | File[] | null) => {
+    if (!files?.length) return;
+    setBusy(true);
+    try {
+      onAdd(await ingestFiles(files, inv.settings.photoMaxEdge, inv.settings.photoQuality));
+    } catch (e) {
+      toast(`Couldn’t add photo: ${e instanceof Error ? e.message : e}`, { tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const shoot = () => (isTouch() || !navigator.mediaDevices?.getUserMedia ? camInput.current?.click() : setCamera(true));
+
+  return (
+    <div className={`title-photo ${editing ? 'editing' : ''}`}>
+      {editing ? (
+        <button className={`banner-photo photo-slot ${cover?.thumb ? 'has-photo' : ''}`} onClick={shoot} disabled={busy} title={cover ? 'Take another photo' : 'Take a photo'}>
+          {cover?.thumb && <img src={cover.thumb} alt="" />}
+          <span className="photo-slot-label">
+            <Icon name="camera" size={22} />
+            <span>{busy ? 'Adding…' : cover ? 'New photo' : 'Take photo'}</span>
+          </span>
+        </button>
+      ) : cover?.thumb ? (
+        <button className="banner-photo" onClick={() => setViewing(true)} title="View photo">
+          <img src={cover.thumb} alt="" />
+        </button>
+      ) : (
+        fallback
+      )}
+      {editing && (
+        <button className="link-btn small" onClick={() => fileInput.current?.click()} disabled={busy}>
+          <Icon name="upload" size={12} /> Choose file
+        </button>
+      )}
+      <input ref={camInput} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { void add(e.target.files); e.target.value = ''; }} />
+      <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={(e) => { void add(e.target.files); e.target.value = ''; }} />
+      {viewing && cover && <Viewer a={cover} onClose={() => setViewing(false)} />}
+      {camera && (
+        <CameraModal
+          onClose={() => setCamera(false)}
+          onShot={(f) => {
+            setCamera(false);
+            void add([f]);
           }}
         />
       )}

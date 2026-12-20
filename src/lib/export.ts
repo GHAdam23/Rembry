@@ -42,7 +42,7 @@ export function buildColumns(inv: Inventory, opts: ExportOptions): ExportColumn[
     Object.keys(it.values).forEach((k) => usedKeys.add('i:' + k));
     it.instances.forEach((u) => Object.keys(u.values).forEach((k) => usedKeys.add('u:' + k)));
   }
-  const defaultOnItem = new Set(['brand', 'model', 'category', 'shortDescription', 'upc']);
+  const defaultOnItem = new Set(['brand', 'model', 'category', 'description', 'upc']);
   const defaultOnUnit = new Set(['serialNumber', 'condition', 'purchaseDate', 'purchasePrice', 'replacementCost', 'vendor']);
   for (const f of inv.allFields('item')) {
     if (!f.enabled && !usedKeys.has('i:' + f.key)) continue;
@@ -74,7 +74,7 @@ export function buildColumns(inv: Inventory, opts: ExportOptions): ExportColumn[
   return cols;
 }
 
-const BASIS: Record<string, string> = { replacement: 'Cost to replace', purchase: 'Purchase price', retail: 'Retail price', none: '' };
+const BASIS: Record<string, string> = { replacement: 'Current retail price', purchase: 'Purchase price', retail: 'Current retail price', none: '' };
 const iso = (ts?: number) => (ts ? new Date(ts).toISOString().slice(0, 10) : null);
 
 function cell(v: FieldValue | undefined): string | number | null {
@@ -101,6 +101,7 @@ export function unitInScope(inv: Inventory, opts: ExportOptions): (u: Instance) 
 
 export function buildRows(inv: Inventory, opts: ExportOptions, cols: ExportColumn[]): ExportRow[] {
   const inScope = unitInScope(inv, opts);
+  const refKeys = new Set(inv.fields.filter((f) => f.type === 'items').map((f) => f.key));
   const fileLinks = (it: Item, units: Instance[]) =>
     [...it.attachments, ...units.flatMap((u) => u.attachments)]
       .map((id) => inv.attachments.get(id))
@@ -120,7 +121,15 @@ export function buildRows(inv: Inventory, opts: ExportOptions, cols: ExportColum
       for (const c of cols) {
         const k = c.key;
         if (k.startsWith('i:')) {
-          cells[k] = c.kind === 'currency' || c.kind === 'number' ? numCell(it.values[k.slice(2)]) : cell(it.values[k.slice(2)]);
+          const key = k.slice(2);
+          if (refKeys.has(key)) {
+            const names = String(it.values[key] ?? '')
+              .split(',')
+              .map((id) => inv.items.find((x) => x.id === id.trim()))
+              .filter(Boolean)
+              .map((x) => itemTitle(x!));
+            cells[k] = names.join('; ') || null;
+          } else cells[k] = c.kind === 'currency' || c.kind === 'number' ? numCell(it.values[key]) : cell(it.values[key]);
         } else if (k.startsWith('u:')) {
           const key = k.slice(2);
           if (c.kind === 'currency' && !opts.perUnit) {

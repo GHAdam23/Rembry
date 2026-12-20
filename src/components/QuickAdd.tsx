@@ -6,6 +6,10 @@ import { Modal } from './common';
 import { Icon } from './Icon';
 import { LocationPicker } from './LocationPicker';
 
+export const QUICK_ADD_EVENT = 'rembry-quick-add';
+/** Opens the Quick add dialog from anywhere (also the Q key). */
+export const openQuickAdd = () => window.dispatchEvent(new Event(QUICK_ADD_EVENT));
+
 /** One line: type a name, press Enter, it's in the Inbox. Pasting several lines adds several items. */
 export function QuickAddForm({ containerId = null, autoFocus, onAdded }: { containerId?: ID | null; autoFocus?: boolean; onAdded?: (n: number) => void }) {
   const [name, setName] = useState('');
@@ -60,7 +64,7 @@ export function QuickAddModal({ onClose }: { onClose: () => void }) {
   const [count, setCount] = useState(0);
   return (
     <Modal
-      title="Quick add"
+      title="Quick add  ·  press Q anywhere"
       onClose={onClose}
       footer={
         <>

@@ -150,3 +150,95 @@ describe('gaps', () => {
     expect(findGaps(await inventory(), skip).some((g) => g.key === gaps[0].key)).toBe(false);
   });
 });
+
+import { formatFuzzyDate, parseFuzzyDate } from '../src/lib/dates';
+import { normalizeItem, unitValue } from '../src/lib/model';
+
+describe('fuzzy dates', () => {
+  const p = (s: string) => parseFuzzyDate(s, false);
+  it('understands years, months and full dates in many forms', () => {
+    expect(p('2021')).toBe('2021');
+    expect(p('June 2021')).toBe('2021-06');
+    expect(p("jun '21")).toBe('2021-06');
+    expect(p('6/2021')).toBe('2021-06');
+    expect(p('2021-06')).toBe('2021-06');
+    expect(p('June 6 2021')).toBe('2021-06-06');
+    expect(p('June 6th, 2021')).toBe('2021-06-06');
+    expect(p('6 June 2021')).toBe('2021-06-06');
+    expect(p('6/12/2021')).toBe('2021-06-12');
+    expect(parseFuzzyDate('6/12/2021', true)).toBe('2021-12-06');
+    expect(p('25/12/2021')).toBe('2021-12-25');
+    expect(p('2021-06-06')).toBe('2021-06-06');
+    expect(p('Sept 2020')).toBe('2020-09');
+    expect(p('Feb 30 2021')).toBeNull();
+    expect(p('whenever')).toBeNull();
+  });
+  it('shows partial dates without inventing precision', () => {
+    expect(formatFuzzyDate('2021')).toBe('2021');
+    expect(formatFuzzyDate('2021-06')).toMatch(/2021/);
+    expect(formatFuzzyDate('2021-06')).not.toMatch(/\b1\b/);
+  });
+});
+
+describe('field model v2', () => {
+  it('retires old fields and limits style/size to clothing on existing installs', async () => {
+    await db.fields.put({ ...(await db.fields.get('field-description'))!, id: 'field-tags', key: 'tags', label: 'Tags', scope: 'item', deleted: false });
+    await db.meta.delete('fieldsRev');
+    await ensureSeeded();
+    expect((await db.fields.get('field-tags'))?.deleted).toBe(true);
+    expect((await db.fields.get('field-size'))?.categories).toContain('Jewelry & Watches');
+    expect((await db.fields.get('field-color'))?.enabled).toBe(false);
+    expect((await db.fields.get('field-category'))?.options).toContain('Digital Assets');
+    const inv = await inventory();
+    expect(inv.itemFieldsFor(null, 'Electronics').instance.some((f) => f.key === 'size')).toBe(false);
+    expect(inv.itemFieldsFor(null, 'Clothing & Accessories').instance.some((f) => f.key === 'size')).toBe(true);
+    expect(inv.itemFieldsFor(null, 'Appliances').item.some((f) => f.key === 'powerType')).toBe(true);
+  });
+
+  it('reads older items in the new shape and values them by retail price first', () => {
+    const old = { ...newItem(null), values: { name: 'TV', shortDescription: '65 inch', longDescription: 'OLED', tags: 'den' } };
+    old.instances[0].values = { purchasePrice: 1800, replacementCost: 1500 };
+    const it = normalizeItem(old);
+    expect(it.values.description).toBe('65 inch\nOLED\nTags: den');
+    expect(it.values.msrp).toBe(1500);
+    expect('replacementCost' in it.instances[0].values).toBe(false);
+    expect(unitValue(it, it.instances[0])).toEqual({ value: 1500, basis: 'retail' });
+    const paid = { ...newItem(null), values: { name: 'Lamp' } };
+    paid.instances[0].values = { purchasePrice: 40 };
+    expect(unitValue(paid, paid.instances[0])).toEqual({ value: 40, basis: 'purchase' });
+  });
+});
+
+import { endOfLife, lifeOf, lifeText, parseLifespan, warnWindow } from '../src/lib/lifespan';
+
+describe('life span', () => {
+  it('parses life spans', () => {
+    expect(parseLifespan('10 years')).toBe(10);
+    expect(parseLifespan('18 months')).toBe(1.5);
+    expect(parseLifespan('5-7 yrs')).toBe(6);
+    expect(parseLifespan('two years')).toBe(2);
+    expect(parseLifespan('8')).toBe(8);
+    expect(parseLifespan('5000 hours')).toBeNull();
+    expect(parseLifespan('')).toBeNull();
+    expect(parseLifespan('forever')).toBeNull();
+  });
+  it('finds units near or past their end', () => {
+    const now = new Date('2026-12-20').getTime();
+    const mk = (values: Record<string, string>) =>
+      ({ id: Math.random().toString(), values: { name: 'x' }, attachments: [], trackIndividually: true, instances: [{ id: 'u' + Math.random(), containerId: null, qty: 1, values, attachments: [], status: 'active' }] }) as never;
+    const old = mk({ purchaseDate: '2015', lifespan: '10 years' });
+    const soon = mk({ purchaseDate: '2018-06', lifespan: '10 years' });
+    const fresh = mk({ purchaseDate: '2025-01-01', lifespan: '10 years' });
+    const made = mk({ manufacturedDate: '2020-01-01', lifespan: '6 years' });
+    const none = mk({ lifespan: '10 years' });
+    const rows = endOfLife([fresh, soon, old, made, none], now);
+    expect(rows.map((r) => r.item)).toEqual([old, made, soon]);
+    expect(rows[0].left).toBeLessThan(0);
+    expect(lifeText(rows[0])).toMatch(/years? past/);
+    expect(lifeText(rows[2])).toMatch(/^~1\.\d years left/);
+    expect(rows[1].from).toBe('made');
+    expect(lifeOf((fresh as { instances: never[] } as never), (fresh as { instances: never[] }).instances[0], now)!.left).toBeGreaterThan(8);
+    expect(warnWindow(3)).toBe(0.75);
+    expect(warnWindow(40)).toBe(2);
+  });
+});

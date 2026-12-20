@@ -252,7 +252,11 @@ function ClientIdField({ clientId, setCid }: { clientId: string; setCid: (v: str
 // ---------------------------------------------------------------- fields
 
 const SCOPES: { scope: FieldScope; title: string; help: string }[] = [
-  { scope: 'item', title: 'Item details (banner)', help: 'Describe the product itself, shared by every unit.' },
+  {
+    scope: 'item',
+    title: 'Item details',
+    help: 'Describe the product itself, shared by every unit. Switched-on fields show on every item (or only on the categories you pick); switched-off ones are still one tap away under “+ More fields”.',
+  },
   { scope: 'instance', title: 'Unit details', help: 'Repeated for each unit when quantity is more than one: serial number, condition, price…' },
   { scope: 'container', title: 'Container fields', help: 'Shown on every container. Type-specific fields live under Container types.' },
 ];
@@ -293,6 +297,7 @@ function FieldRow({ f, up, down }: { f: FieldDef; up?: FieldDef; down?: FieldDef
       </label>
       <input className="field-label-input" value={label} onChange={(e) => setLabel(e.target.value)} onBlur={() => label.trim() && label !== f.label && void saveField({ ...f, label: label.trim() }, 'Rename field')} aria-label="Field name" />
       <span className="muted small field-type">{FIELD_TYPES.find((t) => t.value === f.type)?.label}</span>
+      {f.scope !== 'container' && <CategoryScope f={f} />}
       {f.type === 'select' && (
         <input
           className="field-opts"
@@ -321,6 +326,34 @@ function FieldRow({ f, up, down }: { f: FieldDef; up?: FieldDef; down?: FieldDef
         )}
       </span>
     </li>
+  );
+}
+
+/** Which item categories a field shows up for by default. */
+function CategoryScope({ f }: { f: FieldDef }) {
+  const inv = useInventory();
+  const all = inv.fields.find((x) => x.key === 'category' && x.scope === 'item')?.options ?? [];
+  const chosen = f.categories ?? [];
+  const toggle = (c: string) => {
+    const next = chosen.includes(c) ? chosen.filter((x) => x !== c) : [...chosen, c];
+    void saveField({ ...f, categories: next }, `Categories for “${f.label}”`);
+  };
+  return (
+    <details className="cat-scope">
+      <summary className="small">{chosen.length ? `Only: ${chosen.join(', ')}` : 'All categories'}</summary>
+      <div className="cat-scope-list">
+        {all.map((c) => (
+          <label key={c} className="check small">
+            <input type="checkbox" checked={chosen.includes(c)} onChange={() => toggle(c)} /> {c}
+          </label>
+        ))}
+        {chosen.length > 0 && (
+          <button className="link-btn small" onClick={() => void saveField({ ...f, categories: [] }, `Categories for “${f.label}”`)}>
+            Show for all categories
+          </button>
+        )}
+      </div>
+    </details>
   );
 }
 

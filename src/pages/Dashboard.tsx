@@ -9,7 +9,7 @@ import { isFiltering } from '../lib/search';
 import { loadSampleData } from '../db/sample';
 import { isSyncEnabled } from '../sync/engine';
 import { GapFinder } from '../components/GapFinder';
-import { QuickAddForm } from '../components/QuickAdd';
+import { endOfLife, lifeState, lifeText } from '../lib/lifespan';
 import { allLoans, dueText, loanState } from '../lib/loans';
 import type { Item } from '../db/schema';
 
@@ -42,20 +42,35 @@ function RecentList({ title, items, field }: { title: string; items: Item[]; fie
   );
 }
 
-/** Loans coming due and the Inbox, when there's something to say. */
+/** Loans and things wearing out, when there's something to say. */
 function DashAlerts() {
   const inv = useInventory();
   const loans = allLoans(inv);
-  const inbox = inv.items.filter((i) => i.inbox);
+  const wearing = useMemo(() => endOfLife(inv.items), [inv]);
+  if (!loans.length && !wearing.length) return null;
   return (
     <div className="dash-alerts">
-      <section className="card">
-        <h2 className="card-title">⚡ Quick add</h2>
-        <QuickAddForm />
-        <p className="muted small">
-          Just a name now, details later. {inbox.length > 0 && <a href={`#${links.inbox()}`}>📥 {inbox.length} in your Inbox</a>}
-        </p>
-      </section>
+      {wearing.length > 0 && (
+        <section className="card">
+          <h2 className="card-title">
+            <a href={`#${links.lifespan()}`}>⏳ Wearing out · {wearing.length}</a>
+          </h2>
+          <ul className="recent">
+            {wearing.slice(0, 4).map((e) => (
+              <li key={e.unit.id}>
+                <a href={`#${links.item(e.item.id, false, links.lifespan())}`} className="recent-row">
+                  <Thumb src={inv.coverThumb(e.item)} category={e.item.values.category ?? ''} size={36} />
+                  <span className="result-body">
+                    <span className="result-title">{itemTitle(e.item)}</span>
+                    <span className="muted small">{inv.pathString(e.unit.containerId)}</span>
+                  </span>
+                  <span className={`life-pill ${lifeState(e)}`}>{lifeText(e)}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {loans.length > 0 && (
         <section className="card">
           <h2 className="card-title">
@@ -132,6 +147,15 @@ export function Dashboard() {
           </button>
         </div>
       </div>
+      <section className="card dash-search">
+        <div className="search-input big">
+          <Icon name="search" size={18} />
+          <input type="search" placeholder="Search everything: names, brands, serial numbers, notes, places…" value={s.q} onChange={(e) => setSearch({ q: e.target.value })} />
+        </div>
+        <SearchFilters />
+        {isFiltering(s) || s.sort !== 'name' ? <ResultList limit={50} /> : <p className="muted small">Type to search, or change the sort or filters to list items.</p>}
+      </section>
+
       <div className="stats">
         <Stat label="Total value" value={money(t.value)} sub={t.unvalued ? `${t.unvalued} unit${t.unvalued === 1 ? '' : 's'} missing a value` : 'All units valued'} />
         <Stat label="Items" value={t.items} sub={t.units !== t.items ? `${t.units} units` : undefined} />
@@ -142,16 +166,6 @@ export function Dashboard() {
       <DashAlerts />
 
       <GapFinder />
-
-      <section className="card">
-        <h2 className="card-title">Search &amp; filter</h2>
-        <div className="search-input big">
-          <Icon name="search" size={18} />
-          <input type="search" placeholder="Search everything: names, brands, serial numbers, notes, places…" value={s.q} onChange={(e) => setSearch({ q: e.target.value })} />
-        </div>
-        <SearchFilters />
-        {isFiltering(s) || s.sort !== 'name' ? <ResultList limit={50} /> : <p className="muted small">Type to search, or change the sort or filters to list items.</p>}
-      </section>
 
       <div className="two-col">
         <RecentList title="Recently added" items={recentAdded} field="createdAt" />

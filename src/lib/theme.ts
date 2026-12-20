@@ -29,6 +29,7 @@ const CATEGORY_LOOK: Record<string, [string, number]> = {
   'books & media': ['📚', 25],
   'clothing & accessories': ['👕', 280],
   collectibles: ['🏆', 45],
+  'digital assets': ['💿', 260],
   electronics: ['📺', 210],
   furniture: ['🛋️', 30],
   'jewelry & watches': ['💍', 300],

@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { QUICK_ADD_EVENT, QuickAddModal, openQuickAdd } from './components/QuickAdd';
 import { NavPane } from './components/Sidebar';
 import { ListPane } from './components/ListPane';
 import { Breadcrumbs, Empty, Stat, Toasts } from './components/common';
@@ -14,6 +15,7 @@ import { doRedo, doUndo, go, links, useInventory, useMediaQuery, useView, type V
 import { activeUnits } from './lib/model';
 import { allLoans, loanState, notifyDueLoans } from './lib/loans';
 import { money } from './lib/format';
+import { endOfLife } from './lib/lifespan';
 
 type ListView = Extract<View, { page: 'list' }>;
 
@@ -41,6 +43,22 @@ function ListSummary({ view }: { view: ListView }) {
               : 'Nothing is lent out right now.'}
           </p>
           <p className="muted small">To lend something, open it and choose 🤝 Lend out from its ⋯ menu. Rembry reminds you when it's due back.</p>
+        </Empty>
+      </div>
+    );
+  }
+  if (view.list.kind === 'lifespan') {
+    const rows = endOfLife(inv.items);
+    const past = rows.filter((e) => e.left <= 0).length;
+    return (
+      <div className="page">
+        <Empty icon="grid" title="⏳ Wearing out">
+          <p className="muted">
+            {rows.length
+              ? `${rows.length} thing${rows.length === 1 ? '' : 's'} near the end of ${rows.length === 1 ? 'its' : 'their'} life span${past ? `, ${past} already past it` : ''}. Plan replacements before they fail.`
+              : 'Nothing is near the end of its life span.'}
+          </p>
+          <p className="muted small">Rembry adds the Life span field to the purchase date (or the manufactured date) to estimate when something will need replacing. Write life spans like “10 years” or “18 months”.</p>
         </Empty>
       </div>
     );
@@ -74,7 +92,7 @@ function DetailBar({ view }: { view: ListView }) {
   const { list, detail } = view;
   const cid = list.kind === 'container' ? list.id : null;
   const listLabel = (l: typeof list) =>
-    l.kind === 'container' ? (inv.containers.get(l.id)?.name ?? 'Back') : l.kind === 'all' ? 'All items' : l.kind === 'unassigned' ? 'Unassigned' : l.kind === 'loans' ? 'On loan' : l.kind === 'inbox' ? 'Inbox' : 'Archive';
+    l.kind === 'container' ? (inv.containers.get(l.id)?.name ?? 'Back') : l.kind === 'all' ? 'All items' : l.kind === 'unassigned' ? 'Unassigned' : l.kind === 'loans' ? 'On loan' : l.kind === 'inbox' ? 'Inbox' : l.kind === 'lifespan' ? 'Wearing out' : 'Archive';
 
   let back: { href: string; label: string } | null = null;
   let trail: string | null | undefined; // container whose path is shown
@@ -163,7 +181,7 @@ function MobileTop({ view }: { view: View }) {
   let up = links.browse();
   let label = 'Locations';
   const listName = (l: ListView['list']) =>
-    l.kind === 'container' ? (inv.containers.get(l.id)?.name ?? 'Back') : ({ all: 'All items', unassigned: 'Unassigned', archive: 'Archive', loans: 'On loan', inbox: 'Inbox' } as const)[l.kind];
+    l.kind === 'container' ? (inv.containers.get(l.id)?.name ?? 'Back') : ({ all: 'All items', unassigned: 'Unassigned', archive: 'Archive', loans: 'On loan', inbox: 'Inbox', lifespan: 'Wearing out' } as const)[l.kind];
   if (view.page === 'list') {
     if (view.detail) {
       up = view.base;
@@ -224,6 +242,13 @@ export function App() {
   const mobile = useMediaQuery('(max-width: 820px)');
   const view = useView();
   const inv = useInventory();
+  const [quick, setQuick] = useState(false);
+  useEffect(() => {
+    const open = () => setQuick(true);
+    window.addEventListener(QUICK_ADD_EVENT, open);
+    return () => window.removeEventListener(QUICK_ADD_EVENT, open);
+  }, []);
+  const quickModal = quick && <QuickAddModal onClose={() => setQuick(false)} />;
 
   // Loan reminders: a notification (at most daily per loan) while Rembry is open.
   useEffect(() => {
@@ -243,6 +268,9 @@ export function App() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         void doRedo();
+      } else if (e.key.toLowerCase() === 'q' && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('.modal')) {
+        e.preventDefault();
+        openQuickAdd();
       } else if (e.key === '/' && !e.ctrlKey && !e.metaKey) {
         const box = document.querySelector<HTMLInputElement>('.list-pane input[type=search], .dashboard input[type=search]');
         if (box) {
@@ -275,6 +303,7 @@ export function App() {
           {body}
         </main>
         <MobileNav view={view} />
+        {quickModal}
         <Toasts />
       </div>
     );
@@ -296,6 +325,7 @@ export function App() {
           <FullPage view={view} />
         </main>
       )}
+      {quickModal}
       <Toasts />
     </div>
   );

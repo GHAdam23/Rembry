@@ -11,7 +11,7 @@ import type {
   SyncedTable,
 } from './schema';
 import { SYNCED_TABLES } from './schema';
-import { defaultContainerTypes, defaultFields, defaultSettings } from './defaults';
+import { defaultContainerTypes, defaultFields, defaultSettings, FIELD_PATCHES_V2, RETIRED_FIELDS } from './defaults';
 
 export interface HistoryChange {
   table: SyncedTable;
@@ -91,12 +91,32 @@ export async function setMeta(key: string, value: unknown) {
 
 /** Seeds default fields, container types and settings on first run. */
 export async function ensureSeeded() {
-  await db.transaction('rw', [db.fields, db.containerTypes, db.settings], async () => {
+  await db.transaction('rw', [db.fields, db.containerTypes, db.settings, db.meta], async () => {
     // Add any built-in field or type this install doesn't know yet (new in an update).
     // Deleted ones keep a tombstone, so they aren't brought back.
     const fields = defaultFields(0);
     const haveF = new Set((await db.fields.toArray()).map((x) => x.id));
     await db.fields.bulkPut(fields.filter((x) => !haveF.has(x.id)));
+    // v2: fewer default fields, category-specific fields, one Description, no Tags / Cost to replace.
+    if ((await db.meta.get('fieldsRev'))?.value !== 2) {
+      const s = stamp();
+      for (const id of RETIRED_FIELDS) {
+        const f = await db.fields.get(id);
+        if (f && !f.deleted) await db.fields.put({ ...f, deleted: true, updatedAt: s });
+      }
+      for (const [id, patch] of Object.entries(FIELD_PATCHES_V2)) {
+        const f = await db.fields.get(id);
+        if (f && !f.deleted) await db.fields.put({ ...f, ...patch, updatedAt: s });
+      }
+      const cat = await db.fields.get('field-category');
+      if (cat?.options && !cat.options.includes('Digital Assets')) {
+        const opts = [...cat.options];
+        const at = opts.indexOf('Other');
+        opts.splice(at < 0 ? opts.length : at, 0, 'Digital Assets');
+        await db.fields.put({ ...cat, options: opts, updatedAt: s });
+      }
+      await db.meta.put({ key: 'fieldsRev', value: 2 });
+    }
     const types = defaultContainerTypes(0);
     const haveT = new Set((await db.containerTypes.toArray()).map((x) => x.id));
     await db.containerTypes.bulkPut(types.filter((x) => !haveT.has(x.id)));

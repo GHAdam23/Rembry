@@ -54,7 +54,8 @@ export type ListCtx =
   | { kind: 'unassigned' }
   | { kind: 'archive' }
   | { kind: 'loans' }
-  | { kind: 'inbox' };
+  | { kind: 'inbox' }
+  | { kind: 'lifespan' };
 /** What the right pane shows. */
 export type Detail =
   | { kind: 'item'; id: string }
@@ -93,6 +94,7 @@ export function parseView(parts: string[]): View {
     case 'archive':
     case 'loans':
     case 'inbox':
+    case 'lifespan':
       list = { kind: head };
       tail = a ? [a, ...rest] : [];
       break;
@@ -125,6 +127,7 @@ export const links = {
   archive: () => '/archive',
   loans: () => '/loans',
   inbox: () => '/inbox',
+  lifespan: () => '/lifespan',
   bulk: () => '/bulk',
   container: (id: string) => `/c/${encodeURIComponent(id)}`,
   containerInfo: (id: string) => `/c/${encodeURIComponent(id)}/info`,
